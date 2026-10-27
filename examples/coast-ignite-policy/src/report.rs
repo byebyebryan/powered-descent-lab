@@ -20,6 +20,8 @@ struct Spec {
     subtitle: Option<String>,
     study: Option<pd_report::study::StudyV1>,
     review_context: Option<pd_report::comparison_review::ComparisonReviewV1>,
+    #[serde(default)]
+    require_arrival_for_fuel: bool,
 }
 #[derive(Deserialize)]
 struct Row {
@@ -459,7 +461,7 @@ pub fn render_report(spec_json: &str, output: &str) -> PyResult<()> {
             + evidence.len()
             + serde_json::to_vec(&proof).map_err(error)?.len()) as u64;
         let dx = e.scenario.initial_state.position_m.x;
-        let attempt = PairedAttemptV1 {
+        let mut attempt = PairedAttemptV1 {
             approach,
             attempt_index: index as u64,
             outcome: outcome.into(),
@@ -490,6 +492,25 @@ pub fn render_report(spec_json: &str, output: &str) -> PyResult<()> {
                 ),
             ],
         };
+        let arrival_status = info.pointer("/arrival/status").and_then(|v| v.as_str());
+        if spec.require_arrival_for_fuel {
+            attempt.display_values.push(campaign_view::display_text(
+                "arrival_status",
+                "Arrival instruction",
+                arrival_status.unwrap_or("direct; no intermediate instruction"),
+            ));
+            if let Some(goal) = info.pointer("/arrival/request/waypoint/position_m") {
+                attempt.display_values.push(campaign_view::display_text(
+                    "requested_position",
+                    "Requested arrival position",
+                    format!(
+                        "({:.3}, {:.3}) m; velocity bounds in source evidence",
+                        goal["x"].as_f64().unwrap_or_default(),
+                        goal["y"].as_f64().unwrap_or_default()
+                    ),
+                ));
+            }
+        }
         if let Some(study) = &mut spec.study {
             let cohort = row
                 .cohort
@@ -504,6 +525,11 @@ pub fn render_report(spec_json: &str, output: &str) -> PyResult<()> {
                 "fuel_used_kg".into(),
                 e.scenario.vehicle.initial_fuel_kg - e.execution.episode.final_state.fuel_kg,
             );
+            if spec.require_arrival_for_fuel
+                && arrival_status.is_some_and(|status| status != "reached")
+            {
+                values.remove("fuel_used_kg");
+            }
             if let Some(contact) = &e.execution.episode.incoming_contact {
                 values.insert(
                     "contact_speed_mps".into(),
@@ -584,7 +610,11 @@ pub fn render_report(spec_json: &str, output: &str) -> PyResult<()> {
         ),
     );
     let overview = if let Some(study) = &spec.study {
-        study.render(&review).map_err(error)?
+        let mut content = study.render(&review).map_err(error)?;
+        if let Some(extra) = spec.overview_html {
+            content.push_str(&extra);
+        }
+        content
     } else {
         spec.overview_html.unwrap_or_else(|| {
             format!(

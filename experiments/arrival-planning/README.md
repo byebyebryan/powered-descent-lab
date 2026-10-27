@@ -31,3 +31,17 @@ construction denominators, physical-state recipes and complete proof of a failed
 native landing. Those software checks are separate from campaign allocations.
 Report publication, source freezes and phase releases are explicit operations;
 none of these tools changes report-server lifecycle or deletes retained evidence.
+
+`render.py ROOT NEW_REPORT` uses a separately built current presentation library,
+the established study/tree/rich templates and an isolated presentation environment.
+It requires the passed evidence audit, binds all source captures and checks that
+native outcomes survive while an unfulfilled arrival has no fuel comparison.
+The renderer executes zero native transitions. Captured zero compute fields are
+explicitly described as uninstrumented rather than measured zero cost.
+
+`delivery.py prepare ROOT REPORT NEW_PACKED NEW_EXPORT VENDOR` reuses the lossless
+report packer and portable export helper. It supplements them with checked
+analysis/stop records and the standalone capability SVG. `delivery.py publish
+ROOT EXPORT` explicitly publishes bounded immutable bundles through the already
+running shared service, checking its recorded process identity. These operations
+do not reopen flights or restart the offline raw-capture archive service.

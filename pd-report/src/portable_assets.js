@@ -24,6 +24,7 @@
       const detail=/^flight-(\d+)\.html$/.exec(path),evidence=/^flight-(\d+)-(evidence|proof)\.json$/.exec(path);
       if(detail)return 'href="detail.html?case='+detail[1]+'"';if(evidence)return 'href="evidence.html?case='+evidence[1]+'&kind='+evidence[2]+'"';
       if(['report-input.json','study.json','source-bindings.json','source-declarations.json','comparison-review.json','navigation.json'].includes(path))return 'href="evidence.html?file='+path+'"';
+      if(m.source_archive_available===false&&(path.startsWith('../')||/^https?:/.test(path))&&new URL(path,m.source_base).origin===new URL(m.source_base).origin)return 'aria-disabled="true" title="Raw capture archive is offline; native charts and saved evidence remain available"';
       if(path.startsWith('../'))return 'href="'+new URL(path,m.source_base).href+'"';return all;
     });
     if(view==='rich'){const marker='const reportData'+' = ',match=new RegExp('(?:^|\\n)[ \\t]*'+marker).exec(text);if(!match)throw Error('Payload declaration missing');const start=match.index+match[0].length;let i=start,depth=0,quoted=false,escaped=false;for(;i<text.length;i++){const c=text[i];if(quoted){if(escaped)escaped=false;else if(c==='\\')escaped=true;else if(c==='"')quoted=false;continue;}if(c==='"')quoted=true;else if(c==='{'||c==='[')depth++;else if(c==='}'||c===']'){if(--depth===0){i++;break;}}}const [before,after]=patchParts([text.slice(0,start),text.slice(i)]);return rewrite(before)+text.slice(start,i)+rewrite(after);}
