@@ -45,3 +45,10 @@ analysis/stop records and the standalone capability SVG. `delivery.py publish
 ROOT EXPORT` explicitly publishes bounded immutable bundles through the already
 running shared service, checking its recorded process identity. These operations
 do not reopen flights or restart the offline raw-capture archive service.
+
+`refine` overlays the source-bound main view while verifying all rich artifacts
+are byte-identical. `patch-sparse` binds an exact display-module revision across
+tree, pair and rich views while leaving native payload literals untouched.
+`publish-final` checks the cumulative four-snapshot / 256 MiB cap before delivery.
+Sparse cohorts retain input conditions from any scheduled observation; missing
+comparison arms remain unavailable and receive no fabricated outcomes or deltas.

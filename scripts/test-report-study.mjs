@@ -45,3 +45,15 @@ test('the maintained mission predicate intersects study selections and stays unc
   assert(!c.PdPairedReviewModel.matches(missions[0],{...legacy,...state,change:'lost'}));
   delete c.PdStudyProjection;
 });
+
+test('a cohort with only a third variant retains input conditions without inventing either comparison arm',()=>{
+  const sparse=JSON.parse(JSON.stringify(study));
+  sparse.observations=[{...sparse.observations[0],variant:'c'}];
+  const p=model.pair(missions[0],state,sparse);
+  assert.equal(p.inCohort,true);assert.equal(p.a,undefined);assert.equal(p.b,undefined);
+  assert.equal(p.category,'unpaired');assert.equal(p.eligible,false);assert.equal(p.delta,null);
+  assert.equal(JSON.stringify(model.condition(p,sparse)),JSON.stringify(['vertical','low']));
+  assert.equal(model.matches(missions[0],{...state,cell:'vertical|low'},sparse),true);
+  assert.equal(model.matches(missions[0],{...state,cell:'braking|low'},sparse),false);
+  assert.equal(model.summary(missions,state,sparse).total,1);
+});

@@ -28,7 +28,11 @@
     const category=!valid(a)||!valid(b)?'unpaired':a.verified_landing?(b.verified_landing?'preserved':'lost'):(b.verified_landing?'gained':'missed');
     const metric=study.metrics.find(m=>m.id===state.metric);
     const eligible=Boolean(valid(a)&&valid(b)&&metric&&(!metric.successful_pairs_only||(a.verified_landing&&b.verified_landing))&&Number.isFinite(a.values[state.metric])&&Number.isFinite(b.values[state.metric]));
-    return {a,b,category,eligible,delta:eligible?b.values[state.metric]-a.values[state.metric]:null,inCohort:records.length>0};
+    return {a,b,inputObservation:records[0],category,eligible,delta:eligible?b.values[state.metric]-a.values[state.metric]:null,inCohort:records.length>0};
+  };
+  const condition=(pair,study)=>{
+    const attributes=(pair.a||pair.b||pair.inputObservation)?.attributes||{},[a,b]=study.condition_axes;
+    return [attributes[a]||'Unavailable',attributes[b]||'All'];
   };
   const matches=(mission,state,study)=>{
     if(!study||!state.cohort)return true;
@@ -36,7 +40,7 @@
     const p=pair(mission,state,study);if(!p.inCohort)return false;
     if(globalThis.PdComparisonReviewModel){const metric=study.metrics.find(m=>m.id===state.metric);if(state.metric_change&&state.metric_change!=='all'&&PdComparisonReviewModel.change(p,metric)!==state.metric_change)return false;if(state.target_status&&state.target_status!=='all'&&PdComparisonReviewModel.target(p.b)!==state.target_status)return false;}
     if(state.change&&state.change!=='all'&&p.category!==state.change)return false;
-    if(state.cell){const [axisA,axisB]=study.condition_axes;const o=p.a||p.b;if([o?.attributes[axisA]||'Unavailable',o?.attributes[axisB]||'All'].join('|')!==state.cell)return false;}
+    if(state.cell&&condition(p,study).join('|')!==state.cell)return false;
     const has=key=>state[key]!==''&&state[key]!==undefined&&state[key]!==null;
     if(has('lo')||has('hi')){
       if(!p.eligible)return false;
@@ -51,5 +55,5 @@
     return {counts,pairs,total:Object.values(counts).reduce((a,b)=>a+b,0)};
   };
   const fields=['cohort','contrast','metric','change','lo','hi','cell','basis','metric_change','target_status'];
-  globalThis.PdStudyReviewModel={normalize,pair,matches,summary,fields};
+  globalThis.PdStudyReviewModel={normalize,pair,condition,matches,summary,fields};
 })();

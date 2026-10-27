@@ -102,3 +102,11 @@ interpretation. It binds the actual process start identity for delivery checks.
 No service start/stop/configuration action is performed. The full portable tree,
 rich samples and saved proof use 8787; raw captures remain local, with unavailable
 archive links visibly disabled rather than represented as reachable.
+
+Browser review exposed a sparse-cohort presentation fault: an input with only
+the third variant had neither active comparison arm, and the condition grid
+read attributes from an absent arm. The display model now retains input
+conditions from the scheduled observation while both missing arms stay
+unavailable. A focused regression checks those conditions, filtering and
+ineligible metrics. The portable final edition binds this exact module change
+without modifying any saved native payload.
