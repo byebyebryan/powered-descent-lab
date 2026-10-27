@@ -7,8 +7,8 @@ foreign status entries before changes. Deadline is Unix 1793100975.
 
 Controller/physical behavior remains frozen. The accepted timing runtime is
 reused with its original absolute source paths; current report rendering is a
-separate source epoch. New source, input schedules, costs, releases, findings
-and delivery acceptance will be recorded here as they complete.
+separate source epoch. The records below bind source, input schedules, costs,
+releases, findings and delivery acceptance.
 
 ## Frozen runtime, pilot and exposed comparison
 
@@ -110,3 +110,62 @@ conditions from the scheduled observation while both missing arms stay
 unavailable. A focused regression checks those conditions, filtering and
 ineligible metrics. The portable final edition binds this exact module change
 without modifying any saved native payload.
+
+## Delivered report and final validation
+
+[Open the complete arrival-planning report](http://starship:8787/reports/83e97f0c1d1d380afeb51995415b28647313288cd4875f32a5d9050d53aaa7c0/report.html).
+The [project catalog](http://starship:8787/reports/#project=powered-descent-lab)
+retains earlier editions. The accepted edition includes the established compact
+comparison tree, all 292 rich views, local instruction/continuation facts,
+contact margins, direction/throttle histories and three responsive capability
+panels. It shows 100 mission occurrences: sixty exposed originals, eighteen
+core, eighteen stress and four explicitly repeated pilot occurrences.
+
+All 1,460 rich HTML/SVG/evidence/proof files remain byte-identical between the
+original and refined canonical render. A separate exact-source display patch
+is preflighted across all 294 HTML views; native rich payload literals are
+excluded from patching. Its receipt binds old/new module hashes. The final UI
+reuses the immutable scientific data publication. Four total snapshots use
+95,779,060 bytes, within the four / 256 MiB cap. `served-byte-accepted.json`
+verifies every byte of all 65 files in the accepted UI plus reused data bundle.
+
+`browser-acceptance-final.json` and its supporting receipts record complete
+100-occurrence / twenty-group traversal at desktop and phone sizes, bounded
+rows and metric columns, unchanged frozen claims, both contrast selectors,
+eight contrast/metric combinations, sparse pilot conditions, actual-end command
+removal, rich throttle/vector modes, retained query navigation, the missed-but-
+landed distinction, saved proof loading and static fallback with Plotly blocked.
+Screenshots verify readable capability panels at both sizes. No unexpected
+application console exceptions remain; deliberate blocked-asset errors belong
+to the fallback check. Temporary browser overrides were reset and the owned
+acceptance tab closed.
+
+The final display source is `e7a86cd`; its maintained development gate completes
+all nineteen checks, including 132 JavaScript tests. The seven focused Python
+checks and three coast-ignite library checks also pass. Retained external
+44-case parity was not selected. `closure-evidence-audit.json` independently
+rechecks the frozen input/source hashes, all saved proof and reconstruction,
+actual handoff/prefix equality and accounting after presentation acceptance.
+It confirms 238,245,453 charged steps, 232 new complete captures, 464
+reconstructions, sixty reused captures and zero RL updates.
+
+## Wall-deadline exception and interpretation
+
+The scientific audit and closed-confirmation receipt were completed at 07:51
+and 07:52 UTC, before the original 11:36 UTC deadline. Presentation work resumed
+later; the final publication and browser acceptance occurred at 17:22 and 17:25
+UTC. The outer four-hour deadline was not revalidated immediately on continuation
+and was exceeded. `wall-deadline-exception.json` records a failed process
+constraint; the deadline is not extended or represented as passed. Optional work
+stopped on discovery, leaving only evidence checks, this closure and local commit.
+This is distinct from the earlier construction-release sequencing fault.
+
+This pass supports local arrival tracking over the tested menu, but does not
+qualify general landing composition or demonstrate useful RL choice headroom.
+The next hypothesis should concern landing-compatible goals and earlier
+handoffs: establish a finite menu whose actual reached states retain a viable
+continuation, keep direct available, and then check whether choosing among
+those goals can beat the best constant. Do not attribute finite-bank no-plan
+to the angle limiter or physical impossibility without separate evidence.
+No controller change, goal retuning, fresh confirmation, default promotion or
+push is part of this closure. Foreign work and prior evidence remain retained.
