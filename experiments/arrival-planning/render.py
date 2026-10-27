@@ -89,6 +89,34 @@ def figure(root, output, analysis):
     fig.suptitle("Reaching the requested state does not guarantee a landing-compatible handoff", fontsize=13)
     fig.savefig(output/"capability.svg")
     plt.close(fig)
+    # Independent panels keep the same axes/data readable when a phone stacks
+    # them vertically. The three-panel scientific export remains available.
+    fig, ax = plt.subplots(figsize=(4.2, 4.5), layout="constrained")
+    for i, key in enumerate(["exposed_comparison", "broader_core", "broader_stress"]):
+        panel = analysis["panels"][key]
+        for j, choice in enumerate(NAMES):
+            ax.bar(i+(j-1)*.24, panel["successes"][choice]/panel["originals"], .22,
+                   color=colors[j], label=["Direct", "Support", "Braking"][j] if i == 0 else None)
+    ax.set(xticks=x, xticklabels=["Exposed\n60 states", "Core\n18 states", "Stress\n18 states"],
+           ylim=(0, 1.08), ylabel="Instruction fulfilled + landing", title="Whole instruction and landing")
+    ax.legend(fontsize=10, loc="lower left")
+    fig.savefig(output/"capability-overall.svg")
+    plt.close(fig)
+    for local, name in [(True, "capability-arrival.svg"), (False, "capability-composition.svg")]:
+        fig, ax = plt.subplots(figsize=(4.2, 4.5), layout="constrained")
+        values = [[sum(r["result"]["arrival_status"] == "reached" and (local or r["result"]["success"])
+                       for r in cells[(angle, energy)]) for energy in ["low", "mid", "high"]]
+                  for angle in [0, 30, 60, 80]]
+        ax.imshow(values, cmap="YlGnBu", vmin=0, vmax=6, aspect="auto")
+        for iy, row in enumerate(values):
+            for ix, value in enumerate(row):
+                ax.text(ix, iy, f"{value}/6", ha="center", va="center", fontsize=12,
+                        color="white" if value >= 4 else "black")
+        ax.set(xticks=range(3), xticklabels=["Low", "Mid", "High"], yticks=range(4),
+               yticklabels=["0° core", "30° core", "60° stress", "80° stress"], xlabel="Declared entry energy",
+               title="Arrival reached" if local else "Arrival reached and landed")
+        fig.savefig(output/name)
+        plt.close(fig)
 
 
 def overview(root, analysis):
@@ -102,7 +130,8 @@ def overview(root, analysis):
     faults = '<p><strong>Retained process exception:</strong> broader native goal construction completed before its intended cost-release receipt. Recipes and the one-million-step cap were already source-frozen; 58,320 construction steps were charged. Controller execution was released prospectively afterward. <a href="evidence.html?file=construction-release-sequence-fault.json">Exact sequence record</a>.</p>'
     return f'''<section class="study-view"><h2>Local control works more broadly than safe composition</h2>
 <p>Every comparison uses the same native 132-pair timing continuation. The core/stress split, two goal recipes and release thresholds preceded controller outcomes. These are exposed diagnostic states, not fresh reliability estimates.</p>
-<img src="capability.svg" alt="Three diagnostic populations and separate arrival versus composed landing counts by angle and energy" style="width:100%;height:auto">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px"><img src="capability-overall.svg" alt="Instruction and landing success in three diagnostic populations" style="width:100%;height:auto"><img src="capability-arrival.svg" alt="Arrival reached by angle and energy" style="width:100%;height:auto"><img src="capability-composition.svg" alt="Arrival reached and landed by angle and energy" style="width:100%;height:auto"></div>
+<p><a href="capability.svg">Open the combined figure</a></p>
 <div style="overflow:auto"><table><thead><tr><th>Population</th><th>Originals</th><th>Direct</th><th>Support + landing</th><th>Brake + landing</th></tr></thead><tbody>{''.join(cards)}</tbody></table></div>
 <p>Exposed menu hindsight opportunity: {exposed['hindsight_saving_vs_fixed_kg']:.6f} kg ({100*exposed['hindsight_saving_vs_fixed_fraction']:.6f}%) versus the best constant, direct. One of sixty originals exceeds 1 kg. On all 34 broader originals where direct lands, no offered arrival uses less fuel; neither arrival recovers a direct miss.</p>
 <p>All 36 core arrival instructions are reached, but only 24 lead to landing. Stress reaches 35/36 instructions; 24 fulfill the instruction and land. One additional stress flight lands after a missed instruction. The tree's outcome bars show <strong>native landing</strong>; they do not imply instruction fulfillment. Fuel differences exclude an unfulfilled arrival even when that flight lands.</p>
@@ -111,7 +140,9 @@ def overview(root, analysis):
 {faults}</section>'''
 
 
-def render(root, output):
+def render(root, output, edition="initial"):
+    assert re.fullmatch(r"[a-z0-9-]+", edition)
+    prefix = "" if edition == "initial" else edition+"-"
     assert read(root/"evidence-audit.json")["passed"]
     analysis = read(root/"analysis-expanded.json")
     rows = rows_for(root)
@@ -122,7 +153,8 @@ def render(root, output):
                  "decisions_sha256": sha(Path(r["capture"])/"decisions.json")} for i, r in enumerate(rows)]
     manifest = {"variants": {c: [b for b, r in zip(bindings, rows) if r["choice"] == c] for c in NAMES},
                 "harness_source": read(root/"harness-freeze.json"), "analysis_sha256": sha(root/"analysis-expanded.json")}
-    write_new(root/"report-source-manifest.json", manifest)
+    manifest_path = root/(prefix+"report-source-manifest.json")
+    write_new(manifest_path, manifest)
     spec_rows = []
     for row in rows:
         index = int(row["state_id"].rsplit("-", 1)[1])
@@ -158,7 +190,7 @@ def render(root, output):
             {"label": "Capture/source bindings", "href": "evidence.html?file=source-bindings.json"}],
         "default_cohort": "core", "default_contrast": "direct-support", "default_metric": "fuel_used_kg",
         "condition_axes": ["initial_height_band_m", "initial_horizontal_speed_band_mps"], "timing_explanation": False}
-    source = sha(root/"report-source-manifest.json")
+    source = sha(manifest_path)
     context = {"schema_version": 1, "references": [
         {"variant": key, "label": label, "run_id": "arrival-planning-20261027/"+key,
          "projection_sha256": source} for key, label in NAMES.items()],
@@ -174,14 +206,16 @@ def render(root, output):
             "rows": spec_rows, "grouped": True, "focus_flat": True, "max_bytes": 4*1024**3,
             "study": study, "review_context": context, "require_arrival_for_fuel": True,
             "overview_html": overview(root, analysis)}
-    write_new(root/"report-spec.json", spec)
+    spec_path = root/(prefix+"report-spec.json")
+    write_new(spec_path, spec)
     native.render_report(json.dumps(spec, allow_nan=False), str(output))
     figure(root, output, analysis)
     for name in ["analysis-expanded.json", "evidence-audit.json", "confirmation-stop.json",
-                 "construction-release-sequence-fault.json", "report-source-manifest.json"]:
+                 "construction-release-sequence-fault.json"]:
         shutil.copy2(root/name, output/name)
+    shutil.copy2(manifest_path, output/"report-source-manifest.json")
     source_bindings = {"schema_version": 1, "renderer_sha256": sha(__file__), "native_library_sha256": sha(native.__file__),
-                       "spec_sha256": sha(root/"report-spec.json"), "native_transitions": 0, "bindings": bindings}
+                       "spec_sha256": sha(spec_path), "native_transitions": 0, "bindings": bindings}
     write_new(output/"source-bindings.json", source_bindings)
     write_new(output/"source-declarations.json", [{"path": str(root/name), "sha256": sha(root/name)} for name in [
         "analysis-expanded.json", "evidence-audit.json", "confirmation-stop.json", "harness-freeze.json"]])
@@ -193,7 +227,7 @@ def render(root, output):
         local = info["arrival"] is None or info["arrival"]["status"] == "reached"
         assert ("fuel_used_kg" in observation["values"]) == local
         assert observation["verified_landing"] == info["native_success"]
-    write_new(root/"render-receipt.json", {"passed": True, "flights": len(rows), "cohorts": counts,
+    write_new(root/(prefix+"render-receipt.json"), {"passed": True, "flights": len(rows), "cohorts": counts,
         "native_transitions": 0, "bytes": sum(p.stat().st_size for p in output.iterdir() if p.is_file()),
         "source_bindings_sha256": sha(output/"source-bindings.json"),
         "instruction_fuel_eligibility_checked": True, "native_outcomes_preserved": True})
@@ -204,5 +238,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--edition", default="initial")
     args = parser.parse_args()
-    render(args.root.resolve(), args.output.resolve())
+    render(args.root.resolve(), args.output.resolve(), args.edition)

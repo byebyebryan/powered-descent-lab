@@ -113,6 +113,63 @@ def publish(root, target):
     print(json.dumps(result))
 
 
+def refine(root, target, source):
+    previous = read(target/"arrival-export.json")
+    original = Path(previous["source"])
+    flight_files = list(original.glob("flight-*"))
+    assert len(list(original.glob("flight-*.html"))) == 292
+    for path in flight_files:
+        assert sha(path) == sha(source/path.name), ("changed native rich evidence", path.name)
+    assert (source/"report.html").read_text().count("Selected study population → input family → original mission.") == 1
+    ui = target/"ui-refined"
+    shutil.copytree(target/"ui-publish", ui, ignore=shutil.ignore_patterns("asset-manifest.json"))
+    manifest = read(target/"ui-publish/asset-manifest.json")
+    aliases = dict(manifest["assets"])
+    (ui/"data").mkdir()
+    overlays = {}
+    for name, filename in [("report.html", "arrival-report.html.gz"),
+                           ("source-bindings.json", "arrival-bindings.json.gz"),
+                           ("source-declarations.json", "arrival-declarations.json.gz")]:
+        blob = (source/name).read_bytes()
+        output = ui/"data"/filename
+        output.open("xb").write(gzip.compress(blob, 6, mtime=0))
+        assert gzip.decompress(output.read_bytes()) == blob
+        aliases["data/"+name+".gz"] = "data/"+filename
+        overlays[name] = {"source_sha256": sha(source/name), "packed_sha256": sha(output)}
+    for name in ["capability-overall.svg", "capability-arrival.svg", "capability-composition.svg"]:
+        shutil.copy2(source/name, ui/name)
+    write(ui/"asset-manifest.json", {**manifest, "assets": aliases})
+    result = {"passed": True, "source": str(source), "original_source": str(original),
+              "ui": str(ui), "unchanged_rich_files": len(flight_files), "overlays": overlays,
+              "reused_data_publications": read(target/"publication.json")["report_ids"][:-1],
+              "native_transitions": 0, "bytes": sum(p.stat().st_size for p in ui.rglob("*") if p.is_file())}
+    write(target/"refinement.json", result)
+    assert result["bytes"]+read(target/"publication.json")["bytes"] <= 256*1024**2
+    print(json.dumps(result))
+
+
+def publish_refined(root, target):
+    service = read(root/"services-observed.json")
+    pid = service["shared_server_pid"]
+    assert (Path("/proc")/str(pid)/"stat").read_text().split()[21] == service["shared_server_start_ticks"]
+    assert read(target/"publication.json")["publications"]+1 <= 4
+    result = subprocess.run(["rtk", "proxy", "codex-plus-report", "--json", "publish", "--source", str(target/"ui-refined"),
+        "--title", "Arrival planning · complete mission comparison and readable capability charts", "--project",
+        "powered-descent-lab", "--entrypoint", "report.html", "--check-delivery"], text=True, capture_output=True)
+    if result.returncode:
+        raise RuntimeError(result.stderr or result.stdout)
+    value = json.loads(result.stdout)
+    write(target/"publication-ui-refined.json", value)
+    assert value["delivery"]["state"] == "verified" and value["server"]["reused"] and value["server"]["pid"] == pid
+    old = read(target/"publication.json")
+    total = {"passed": True, "url": value["url"], "project_url": value["project_url"],
+             "publications": old["publications"]+1, "bytes": old["bytes"]+value["byte_count"],
+             "report_ids": old["report_ids"]+[value["report_id"]], "server_pid": pid}
+    assert total["bytes"] <= 256*1024**2
+    write(target/"publication-refined.json", total)
+    print(json.dumps(total))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -122,8 +179,18 @@ if __name__ == "__main__":
     p = sub.add_parser("publish")
     p.add_argument("root", type=Path)
     p.add_argument("target", type=Path)
+    p = sub.add_parser("refine")
+    for name in ["root", "target", "source"]:
+        p.add_argument(name, type=Path)
+    p = sub.add_parser("publish-refined")
+    p.add_argument("root", type=Path)
+    p.add_argument("target", type=Path)
     args = parser.parse_args()
     if args.command == "prepare":
         prepare(*[getattr(args, name).resolve() for name in ["root", "source", "packed", "target", "vendor"]])
-    else:
+    elif args.command == "publish":
         publish(args.root.resolve(), args.target.resolve())
+    elif args.command == "refine":
+        refine(args.root.resolve(), args.target.resolve(), args.source.resolve())
+    else:
+        publish_refined(args.root.resolve(), args.target.resolve())

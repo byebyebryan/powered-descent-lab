@@ -595,7 +595,12 @@ pub fn render_report(spec_json: &str, output: &str) -> PyResult<()> {
         }
     }
     let controls = if spec.study.is_some() {
-        controls(&review).replace("Complete procedural transfers → terrain family → terrain stratum → mission. Controller results sit inside each mission.", "Selected study population → input family → original mission. Declared variants sit inside the same physical input.")
+        let original = controls(&review);
+        let caption = "Complete procedural transfers → terrain family → terrain stratum → mission. Saved runs remain inside each mission.";
+        if original.matches(caption).count() != 1 {
+            return Err(error("maintained study browsing caption boundary missing"));
+        }
+        original.replacen(caption, "Selected study population → input family → original mission. Declared variants sit inside the same physical input.", 1)
     } else {
         controls(&review)
     };
