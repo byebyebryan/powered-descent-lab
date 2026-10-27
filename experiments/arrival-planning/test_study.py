@@ -41,6 +41,14 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(result["complete_successful_originals"], 1)
         self.assertFalse(result["confirmation_release"])
 
+    def test_failed_third_choice_does_not_hide_available_choice_opportunity(self):
+        rows = [row("a", "direct"), row("a", "support_short", fuel=80),
+                row("a", "brake_long", False, 0)]
+        result = compare(rows)
+        self.assertEqual(result["complete_successful_originals"], 0)
+        self.assertEqual(result["available_choice_oracle"]["mean_saving_kg"], 20)
+        self.assertFalse(result["confirmation_release"])
+
     def test_recipes_use_physical_state_without_metadata_and_reflect(self):
         s = {"initial_state": {"velocity_mps": {"x": 40, "y": -30}}, "metadata": {"family": "a"}}
         first = recipe(s, "brake_long")

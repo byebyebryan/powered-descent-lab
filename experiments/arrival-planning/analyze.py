@@ -44,6 +44,13 @@ def compare(rows, inventory=None):
     fraction = mean/denominator if denominator else None
     win_count = sum(v > 1 for v in savings)
     all_choices_pass = len(complete) == len(states) and bool(states)
+    available = []
+    for sid, choices in states.items():
+        passing = {c: value for c, value in choices.items() if eligible(value)}
+        if fixed in passing:
+            best = min(passing, key=lambda c: (passing[c]["result"]["fuel_used_kg"], CHOICES.index(c)))
+            available.append({"state_id": sid, "best": best,
+                "saving_kg": passing[fixed]["result"]["fuel_used_kg"]-passing[best]["result"]["fuel_used_kg"]})
     return {"originals": len(states), "best_fixed": fixed, "complete_successful_originals": len(complete),
             "all_choices_pass": all_choices_pass, "fuel_conditional": not all_choices_pass,
             "hindsight_saving_vs_fixed_kg": mean, "hindsight_saving_vs_fixed_fraction": fraction,
@@ -54,6 +61,11 @@ def compare(rows, inventory=None):
             "mean_fuel_on_joint_success_kg": {c: statistics.mean(cs[c]["result"]["fuel_used_kg"] for cs in complete)
                                              if complete else None for c in CHOICES},
             "status": local_status, "recoveries": recoveries, "losses": losses, "best_choices": wins,
+            "available_choice_oracle": {"fixed_successful_originals": len(available),
+                "mean_saving_kg": statistics.mean(v["saving_kg"] for v in available) if available else None,
+                "over_1kg_originals": sum(v["saving_kg"] > 1 for v in available),
+                "best_counts": dict(Counter(v["best"] for v in available)),
+                "scope": "best fixed choice must succeed; other choices need not all succeed; recoveries separate"},
             "confirmation_release": bool(all_choices_pass and fraction is not None and fraction >= .01
                                          and win_count/len(states) >= .1)}
 
