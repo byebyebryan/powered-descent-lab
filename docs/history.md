@@ -194,3 +194,10 @@ session/cleanup results are listed separately on the documentation home.
 
 - [Project Design Notes](early_design.md)
 - [Progress](progress.md)
+
+## November 15 descending-entry decision study
+
+The [braking-goal plan](braking_goal_plan.md) and
+[completed execution](braking_goal_execution.md) compare short arrival goals
+with direct Poly landing on 24 descending originals. Hindsight adds no landing
+and only 0.395% mean fuel opportunity; the declared gate closes learning.

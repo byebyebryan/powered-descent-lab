@@ -38,7 +38,9 @@ def audit(root, pilot=False):
     if pilot:
         assert len(proofs) == 8
     else:
-        assert set(p.parent.name for p in proofs) == set(read(root/"comparison-proof.json")["cases"])
+        pilot_proofs = {r["case"] for r in rows if int(r["state_id"].split("-")[-1]) in PILOT
+                        and r["choice"] in ("direct", "t4-b100")}
+        assert set(p.parent.name for p in proofs) == set(read(root/"comparison-proof.json")["cases"]) | pilot_proofs
     for pp in proofs:
         p = pp.parent
         proof, seal = read(pp), read(p/"seal.json")
@@ -96,13 +98,23 @@ def audit(root, pilot=False):
             assert all(e["counts"]["native_steps"] == case["recipe"]["physics_ticks"] for e in goals)
     baseline = read(root/"workspace-baseline.json")
     for name, expected_sha in baseline["files"].items():
-        assert sha(root.parents[2]/name) == expected_sha, ("foreign file changed", name)
+        path = root.parents[2]/name
+        if sha(path) != expected_sha:
+            # The dated record gets one owned append in the shared history.
+            # Its pre-existing dirty contents must remain byte-identical.
+            receipt = read(root/"history-append.json")
+            assert name == receipt["path"] == "docs/history.md"
+            suffix = receipt["suffix"].encode()
+            content = path.read_bytes()
+            assert content.endswith(suffix) and receipt["before_sha256"] == expected_sha
+            assert hashlib.sha256(content[:-len(suffix)]).hexdigest() == expected_sha, ("foreign history changed", name)
     budget = Budget(root)
     assert budget.counts == counts
     return {"passed": True, "rows": len(rows), "independent_originals": len({r["state_id"] for r in rows}),
             "complete_captures": len(proofs), "reconstructions": 2*len(proofs), "charged_steps": sum(counts.values()),
             "counts": counts, "bytes": budget.check(), "event_sha256": sha(root/"events.jsonl"),
             "allocation_sha256": sha(root/"allocation.json"), "foreign_files_preserved": len(baseline["files"]),
+            "auditor_sha256": sha(__file__), "audit_native_transitions": 0,
             "abandoned_episodes_charged": len(abandoned), "rl_updates": 0, "contacts": contacts}
 
 
