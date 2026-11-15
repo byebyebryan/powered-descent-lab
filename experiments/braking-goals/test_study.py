@@ -1,0 +1,86 @@
+"""Decision-gate and failed-flight proof checks, outside campaign inputs."""
+import copy
+import math
+from pathlib import Path
+import tempfile
+import time
+import unittest
+import study
+
+
+class StudyChecks(unittest.TestCase):
+    def test_grid_varies_physical_coordinates_and_is_actually_descending(self):
+        anchor = study.read(study.REPO/"fixtures/scenarios/flat_terminal_descent.json")
+        cases = list(study.scenarios(anchor))
+        self.assertEqual(len(cases), 24)
+        physical = {(s["initial_state"]["position_m"]["y"], abs(s["initial_state"]["position_m"]["x"]),
+                     abs(s["initial_state"]["velocity_mps"]["x"]), s["initial_state"]["velocity_mps"]["y"]) for s in cases}
+        self.assertEqual(len(physical), 24)
+        self.assertTrue(all(s["initial_state"]["velocity_mps"]["y"] < 0 for s in cases))
+        for s in cases:
+            r = study.recipe(s, "t4-b100")
+            a = r["thrust_accel_mps2"]
+            self.assertLessEqual(abs(math.atan2(a["x"], a["y"])), .72+1e-12)
+            self.assertLess(a["x"]*s["initial_state"]["velocity_mps"]["x"], 0)
+
+    def artificial(self, vary=False):
+        cases = {s["id"]: s for s in study.scenarios(study.read(study.REPO/"fixtures/scenarios/flat_terminal_descent.json"))}
+        rows = []
+        for i, sid in enumerate(cases):
+            for choice in study.CHOICES:
+                fuel = 500.0 if choice == "direct" else 600.0
+                if vary and choice == ("t2-b50" if i % 2 else "t4-b100"):
+                    fuel = 400.0
+                rows.append({"case": sid+"-"+choice, "state_id": sid, "choice": choice,
+                    "result": {"success": True, "arrival_status": "direct" if choice == "direct" else "reached", "fuel_used_kg": fuel}})
+        return rows, cases
+
+    def test_failure_and_unfulfilled_arrival_never_receive_fuel_credit(self):
+        rows, cases = self.artificial()
+        for r in rows:
+            if r["choice"] == "t2-b50":
+                r["result"].update(success=False, fuel_used_kg=0)
+            if r["choice"] == "t4-b100":
+                r["result"].update(arrival_status="plane_miss", fuel_used_kg=0)
+        a = study.analyze(rows, cases)
+        self.assertFalse(a["learning_value_gate"])
+        self.assertEqual(a["best_constant"], "direct")
+        self.assertEqual(a["hindsight_distinct_choices"], ["direct"])
+
+    def test_constant_winner_does_not_establish_a_selection_problem(self):
+        rows, cases = self.artificial()
+        for r in rows:
+            if r["choice"] == "t2-b50":
+                r["result"]["fuel_used_kg"] = 300
+        a = study.analyze(rows, cases)
+        self.assertFalse(a["learning_value_gate"])
+        self.assertEqual(a["best_constant"], "t2-b50")
+
+    def test_real_choice_headroom_can_release_gate(self):
+        rows, cases = self.artificial(vary=True)
+        self.assertTrue(study.analyze(rows, cases)["learning_value_gate"])
+
+    def test_complete_failed_native_capture_and_reconstruction(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            study.write_new(root/"allocation.json", {"deadline": time.time()+60, "max_steps": 8_000_000,
+                "max_captures": 1, "max_bytes": 128*1024**2, "min_free_bytes": 1024**3, "harness_files": {}})
+            s = copy.deepcopy(study.read(study.REPO/"fixtures/scenarios/flat_terminal_descent.json"))
+            s["initial_state"].update(position_m={"x": -200.0, "y": 100.0}, velocity_mps={"x": 120.0, "y": -100.0})
+            sp = root/"scenario.json"
+            study.write_new(sp, s)
+            case = {"id": "software-failed-proof", "state_id": "software-failed-proof", "choice": "direct",
+                    "scenario_path": str(sp), "scenario_sha256": study.sha(sp), "program": {"arrival": None, "land": True}}
+            study.write_new(root/"cases"/(case["id"]+".json"), case)
+            b = study.Budget(root)
+            _, result, _ = study.invoke(case, b)
+            self.assertFalse(result["info"]["native_success"])
+            proof = study.capture(case, b, result["info"])
+            e = study.read(Path(proof["capture"])/"evaluation.json")
+            self.assertFalse(proof["verified_target_landing"])
+            self.assertTrue(e["integrity_passed"] and e["replay"]["complete_episode_verified"])
+            self.assertGreater(b.total(), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
