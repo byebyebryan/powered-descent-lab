@@ -66,6 +66,9 @@ def audit(root, pilot=False):
                 assert info["landing_search"]["selection_observation"] == info["arrival"]["resolution"]
         contacts.append({"case": p.name, "contact": e["execution"]["episode"]["incoming_contact"]})
     events = [json.loads(line) for line in events_raw.splitlines()]
+    abandoned = a.get("abandoned_episodes", [])
+    for event in abandoned:
+        assert event in events and event["kind"] == "episode" and event["captured"]
     counts = {k: sum(e["counts"].get(k, 0) for e in events) for k in COUNTERS}
     assert sum(counts.values()) <= a["max_steps"]
     assert all(e["unix"] < a["deadline"] for e in events)
@@ -75,7 +78,7 @@ def audit(root, pilot=False):
         bycase[event["case"]].append(event)
     for row in rows:
         case = read(row["case_path"])
-        episodes = [e for e in bycase[case["id"]] if e["kind"] == "episode"]
+        episodes = [e for e in bycase[case["id"]] if e["kind"] == "episode" and e not in abandoned]
         captured = (root/"captures"/case["id"]/"proof.json").exists()
         if not case["constructed"]:
             assert not episodes
@@ -100,7 +103,7 @@ def audit(root, pilot=False):
             "complete_captures": len(proofs), "reconstructions": 2*len(proofs), "charged_steps": sum(counts.values()),
             "counts": counts, "bytes": budget.check(), "event_sha256": sha(root/"events.jsonl"),
             "allocation_sha256": sha(root/"allocation.json"), "foreign_files_preserved": len(baseline["files"]),
-            "rl_updates": 0, "contacts": contacts}
+            "abandoned_episodes_charged": len(abandoned), "rl_updates": 0, "contacts": contacts}
 
 
 if __name__ == "__main__":

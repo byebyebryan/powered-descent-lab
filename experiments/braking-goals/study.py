@@ -126,7 +126,7 @@ def analyze(rows, cases):
 class Budget:
     def __init__(self, root, phase_cap=None):
         self.root = Path(root)
-        self.a = read(self.root/"allocation.json")
+        self.a = effective_allocation(self.root)
         self.events = self.root/"events.jsonl"
         self.counts = dict.fromkeys(COUNTERS, 0)
         self.started_total = 0
@@ -165,8 +165,20 @@ class Budget:
         self.check()
 
 
+def effective_allocation(root):
+    continuation = root/"continuation-allocation.json"
+    return read(continuation if continuation.exists() else root/"allocation.json")
+
+
 def validate(root):
-    a = read(root/"allocation.json")
+    a = effective_allocation(root)
+    initial = read(root/"allocation.json")
+    if (root/"continuation-allocation.json").exists():
+        assert a["initial_allocation_sha256"] == sha(root/"allocation.json")
+        for key in ("deadline", "max_steps", "max_bytes", "max_captures", "choices", "native_sha256", "sampling_seeds"):
+            assert a[key] == initial[key], ("continuation changed contract", key)
+    for file, digest in initial["harness_files"].items():
+        assert sha(file) == digest, ("original harness drift", file)
     assert sha(native.__file__) == a["native_sha256"]
     for file, digest in a["harness_files"].items():
         assert sha(file) == digest, ("harness drift", file)
@@ -255,6 +267,8 @@ def invoke(case, budget, captured=False, regenerate=True, category="summary"):
         "configuration": {"choice": case["choice"], "program": program, "timing_selection": TIMING,
                           "actuation_profile": "native_pair_v2", "native_library_sha256": sha(native.__file__)}}
     inputs = [str(budget.root/"allocation.json"), case["scenario_path"], str(budget.root/"cases"/(case["id"]+".json")), str(NATIVE)]
+    if (budget.root/"continuation-allocation.json").exists():
+        inputs.append(str(budget.root/"continuation-allocation.json"))
     inputs += list(budget.a["harness_files"])
     episode = native.ArrivalEpisode(encoded(read(case["scenario_path"])), encoded(program), captured,
         encoded(descriptor), inputs if captured else [], actuation_profile="native_pair_v2", timing_selection=TIMING)
@@ -270,7 +284,8 @@ def invoke(case, budget, captured=False, regenerate=True, category="summary"):
     # finish_json consumes the native episode; captured runs must remain live
     # until save_capture performs the independent physical replay.
     result = {"info": info} if captured else json.loads(episode.finish_json())
-    assert_selection(result["info"])
+    if not captured:
+        assert_selection(result["info"])
     return episode, result, {"wall_seconds": time.perf_counter()-started, "cpu_seconds": time.process_time()-cpu}
 
 
@@ -284,10 +299,10 @@ def capture(case, budget, expected):
     work = sum(expected[f] for f in FIELDS.values())
     budget.check(3*work+3*expected["physics_steps"]+3*case.get("recipe", {}).get("physics_ticks", 0)+2_000_002)
     episode, result, _ = invoke(case, budget, True, category="captured")
-    assert result["info"] == expected, "Summary/Captured mismatch"
     folder.parent.mkdir(exist_ok=True)
     budget.event("neutral_proof", case["id"], {"neutral_replay_steps": 3*expected["physics_steps"]})
     saved = json.loads(episode.save_capture(str(folder)))
+    assert_selection(saved["info"])
     assert saved["info"] == expected
     for regen in (False, True):
         _, rebuilt, _ = invoke(case, budget, regenerate=regen, category="reconstruction")
@@ -309,7 +324,11 @@ def run(root, phase):
             "reserved_steps": 140_000_000, "remaining_global_steps": budget.remaining(), "inputs_sha256": sha(root/"inputs.json")})
     items = [i for i in read(root/"inputs.json")["items"] if (i["index"] in PILOT) == (phase == "pilot")]
     phase_dir = root/phase
-    phase_dir.mkdir()
+    if phase_dir.exists():
+        assert phase == "pilot" and (root/"continuation-allocation.json").exists()
+        assert not (phase_dir/"result.json").exists()
+    else:
+        phase_dir.mkdir()
     rows = []
     for item in items:
         assert sha(item["path"]) == item["sha256"]
@@ -318,8 +337,13 @@ def run(root, phase):
             result = {"success": False, "arrival_status": "construction_failed", "fuel_used_kg": None}
             row = {"case": case["id"], "state_id": case["state_id"], "choice": case["choice"], "result": result, "case_path": item["path"]}
         else:
-            _, result, cost = invoke(case, budget)
-            write_new(phase_dir/"summaries"/(case["id"]+".json"), result)
+            summary_path = phase_dir/"summaries"/(case["id"]+".json")
+            if summary_path.exists():
+                assert case["id"] in budget.a.get("reused_summary_cases", [])
+                result, cost = read(summary_path), {"reused_after_software_fault": True}
+            else:
+                _, result, cost = invoke(case, budget)
+                write_new(summary_path, result)
             row = {"case": case["id"], "state_id": case["state_id"], "choice": case["choice"],
                    "result": compact(result["info"]), "case_path": item["path"], "measured_cost": cost}
             if phase == "pilot" and case["choice"] in ("direct", "t4-b100"):

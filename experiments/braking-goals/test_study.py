@@ -60,13 +60,14 @@ class StudyChecks(unittest.TestCase):
         rows, cases = self.artificial(vary=True)
         self.assertTrue(study.analyze(rows, cases)["learning_value_gate"])
 
-    def test_complete_failed_native_capture_and_reconstruction(self):
+    def native_proof(self, success):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             study.write_new(root/"allocation.json", {"deadline": time.time()+60, "max_steps": 8_000_000,
                 "max_captures": 1, "max_bytes": 128*1024**2, "min_free_bytes": 1024**3, "harness_files": {}})
             s = copy.deepcopy(study.read(study.REPO/"fixtures/scenarios/flat_terminal_descent.json"))
-            s["initial_state"].update(position_m={"x": -200.0, "y": 100.0}, velocity_mps={"x": 120.0, "y": -100.0})
+            s["initial_state"].update(position_m={"x": -200.0, "y": 600.0 if success else 100.0},
+                                     velocity_mps={"x": 25.0 if success else 120.0, "y": -15.0 if success else -100.0})
             sp = root/"scenario.json"
             study.write_new(sp, s)
             case = {"id": "software-failed-proof", "state_id": "software-failed-proof", "choice": "direct",
@@ -74,12 +75,18 @@ class StudyChecks(unittest.TestCase):
             study.write_new(root/"cases"/(case["id"]+".json"), case)
             b = study.Budget(root)
             _, result, _ = study.invoke(case, b)
-            self.assertFalse(result["info"]["native_success"])
+            self.assertEqual(result["info"]["native_success"], success)
             proof = study.capture(case, b, result["info"])
             e = study.read(Path(proof["capture"])/"evaluation.json")
-            self.assertFalse(proof["verified_target_landing"])
+            self.assertEqual(proof["verified_target_landing"], success)
             self.assertTrue(e["integrity_passed"] and e["replay"]["complete_episode_verified"])
             self.assertGreater(b.total(), 0)
+
+    def test_complete_failed_native_capture_and_reconstruction(self):
+        self.native_proof(False)
+
+    def test_complete_successful_native_capture_finalizes_feedback(self):
+        self.native_proof(True)
 
 
 if __name__ == "__main__":
