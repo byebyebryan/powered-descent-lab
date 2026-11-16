@@ -142,3 +142,23 @@ checks also pass. The optional external 44-case parity capture was not selected.
 All 174 compiled source identities match the retained frozen source and the
 corresponding final implementation files. Earlier evidence and foreign work
 remain hash-identical.
+
+## Updated HTML comparison
+
+[Open the recovery comparison report](http://starship:8787/reports/36a94e7cf3031a973d0c722e5d1648ba358c3d89bc46ae99dde4e0f8a370d253/report.html).
+The maintained tree shows both runs inline for all 48 directional inputs, with
+96 rich detail views over 64 unique native captures. The 32 unchanged candidate
+views explicitly reuse prior capture evidence after exact finalized Summary
+equality; their original source identities remain visible. The overview adds
+an independent-condition outcome matrix, recovery fuel/burn costs and the
+reported case's actual flyback trajectory. Failed zero-burn flights are excluded
+from fuel-efficiency comparisons.
+
+This presentation reads saved data only. A bound adapter preserves the new
+proof's one joint controller/selection reconstruction rather than inventing
+additional passes. Packed rich HTML round-trips exactly; all 35 served files
+match the 23,938,833-byte accepted export. Browser checks cover all six mission groups,
+paired previews, recovered/reused rich charts, optional pair inspection and
+phone-width navigation. Existing captures, earlier reports and the shared server
+remain preserved. Delivery evidence and both exact renderer source epochs live
+under `outputs/poly-recovery-report/20261116T212349Z`.

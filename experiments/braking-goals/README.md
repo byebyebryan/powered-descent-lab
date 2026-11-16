@@ -43,3 +43,16 @@ opt-in controller/search mode and a retained-input regression, with no RL.
 `search_recovery.py ROOT BASELINE NATIVE_LIBRARY` executes that declared check
 from frozen source. It requires a new create-only allocation with an explicit
 prior-work charge and preservation receipt; the completed allocation is closed.
+
+`recovery_report.py render|export ROOT` builds the separate saved-data comparison
+through the maintained tree/rich renderer and lossless transport. Its new
+report-only allocation declares a deadline and byte limits. It validates seals,
+preserves joint reconstruction provenance and proves any reused candidate
+capture with exact finalized Summary equality. It performs no flight or replay;
+publication is a separate explicit action. `finish ROOT` completes a prepared
+edition without changing retained input/proof bindings.
+
+`refine ROOT` creates a new display-only edition with linked immutable data packs.
+Pair preparation/duration facts fall back to saved policy decisions when those
+quantities are absent from the selected study metrics; missing values remain
+unavailable. Earlier report editions and capture bytes remain unchanged.
