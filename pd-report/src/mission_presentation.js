@@ -23,7 +23,11 @@
     value:observation.values[metric.id],unit:metric.unit,
     text:undefined,study:true
   }) : null;
-  const displayEntries = attempt => (attempt?.display_values || []).map(v => ({...v,study:false}));
+  const displayEntries = attempt => (attempt?.display_values || []).filter(v=>v.key!=='landing_execution').map(v => ({...v,study:false}));
+  const executionNote = attempt => {
+    const entry=attempt?.display_values?.find(v=>v.key==='landing_execution');
+    return entry?.text?`<span class="row-note mission-execution-status">${escape(entry.text)}</span>`:'';
+  };
   const mergeFields = (sides, study, state, studyPair) => {
     const fields = new Map();
     const add = field => {if(!fields.has(field.key))fields.set(field.key,field);};
@@ -151,7 +155,7 @@
       const identity=comparison?side.key.toUpperCase():'Saved run';
       const accessible=comparison?`${side.key.toUpperCase()} · ${side.label}`:`Saved run · ${side.label}`;
       const values=fields.map(field=>`<td data-label="${escape(compact?(compactLabels[field.key]||field.label):field.label)}" title="${escape(sourceLabel(field))}" data-value-key="${escape(field.key)}">${formatValue(field.values[index])}</td>`).join('');
-      return `<tr${overview?` data-run-role="${side.key}"`:''} data-run-approach="${side.approach}"><th scope="row" data-label="Run" title="${escape(side.label)}" aria-label="${escape(accessible)}">${identity}</th><td data-label="Outcome"><span class="outcome-badge outcome-${escape(side.outcome)}">${escape(outcomeLabels[side.outcome]||side.outcome||'Unavailable')}</span></td>${values}</tr>`;
+      return `<tr${overview?` data-run-role="${side.key}"`:''} data-run-approach="${side.approach}"><th scope="row" data-label="Run" title="${escape(side.label)}" aria-label="${escape(accessible)}">${identity}</th><td data-label="Outcome"><span class="outcome-badge outcome-${escape(side.outcome)}">${escape(outcomeLabels[side.outcome]||side.outcome||'Unavailable')}</span>${executionNote(side.attempt)}</td>${values}</tr>`;
     }).join('');
     const tableClass=overview?'mission-run-values mission-run-values-overview':'mission-run-values mission-run-values-full';
     return `${emptyNote}<div class="mission-run-values-wrap"><table class="${tableClass}"><thead><tr>${headings}</tr></thead><tbody>${rows}</tbody></table></div>`;

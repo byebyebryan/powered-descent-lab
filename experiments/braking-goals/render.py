@@ -103,6 +103,7 @@ def overview(a):
 def render(root, output):
     assert time.time() < read(root/"allocation.json")["deadline"]
     audit, a = read(root/"evidence-audit.json"), read(root/"discovery.json")
+    assert a.get("directional_cases", 24) == 24, "This dated renderer belongs to the closed unpaired study; use the paired correction report."
     assert audit["passed"] and read(root/"learning-stop.json")["closed"]
     rows = []
     for role in ("direct", "rule", "hindsight"):

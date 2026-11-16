@@ -19,6 +19,23 @@ const attempt=(approach,attempt_index,{outcome='landed',fuel=10,preview=`preview
 const mission=attempts=>({id:'m',mission_index:11,group:'g',path:['g'],label:'Mission 11',physical_sha256:'a'.repeat(64),occurrence:0,attempts});
 const render=(m,data,state,study=null,options={})=>context.PdMissionPresentation.render(m,state,data,study,options);
 
+test('landing execution notes distinguish unstarted burns without changing physical outcomes',()=>{
+  const rejected=attempt(0,1,{outcome:'crashed'});
+  rejected.display_values.push({key:'landing_execution',label:'Landing execution',text:'No plan / no burn'});
+  const activated=attempt(1,2,{outcome:'crashed'});
+  activated.display_values.push({key:'landing_execution',label:'Landing execution',text:'Landing burn activated; landing failed'});
+  const data={schema_version:1,labels:['Rejected','Activated'],presentation:{schema_version:1,mode:'comparison'}};
+  const result=render(mission([rejected,activated]),data,{a:'0',b:'1'});
+  assert.equal((result.html.match(/outcome-crashed/g)||[]).length,2);
+  assert.match(result.html,/No plan \/ no burn/);
+  assert.match(result.html,/Landing burn activated; landing failed/);
+  assert(!result.model.fields.some(f=>f.key==='landing_execution'));
+  const single=render(mission([rejected]),{schema_version:1,labels:['Rejected']},{view:'0'});
+  assert.match(single.html,/No plan \/ no burn/);
+  const legacy=render(mission([attempt(0,1)]),{schema_version:1,labels:['Old']},{view:'0'});
+  assert.doesNotMatch(legacy.html,/mission-execution-status/);
+});
+
 test('ambiguous legacy labels and multiple attempts remain a single selected run',()=>{
   const data={schema_version:1,labels:['First','Second'],missions:[]};
   const m=mission([attempt(0,1,{fuel:99}),attempt(1,7,{fuel:7}),attempt(1,8,{fuel:8})]);

@@ -37,23 +37,38 @@ TIMING = "minimum_fuel_extended_grid_v1"
 
 
 def scenarios(anchor):
+    """Two directional executions per condition, sharing one original identity.
+
+    Versioned IDs keep the corrected grid distinct from the closed unpaired
+    study. Direction is crossed with every magnitude coordinate, not inferred
+    from an index whose parity also selects distance.
+    """
     for i, (height, vx, vy, distance) in enumerate(itertools.product(
             (450, 900), (100, 140, 180), (-20, -50), (800, 1600))):
-        s = copy.deepcopy(anchor)
-        direction = 1 if i % 2 == 0 else -1
-        s.update(id=f"braking-{i:03}", name=f"Descending h{height} vx{vx} vy{vy} d{distance}",
-                 description="Prospective independent physical-variable braking diagnostic", seed=261115+i,
-                 tags=["braking_goals_v1", "flat", "descending"], metadata={"family": "descending_sideways",
-                     "height_m": str(height), "horizontal_speed_mps": str(vx),
-                     "vertical_speed_mps": str(vy), "distance_m": str(distance), "reflection": str(direction)})
-        s["sim"].update(max_time_s=90.0, sample_hz=120)
-        s["mission"].pop("transfer_route", None)
-        s["world"]["terrain"]["points_m"] = [{"x": -4000, "y": 0}, {"x": 4000, "y": 0}]
-        s["world"]["landing_pads"] = [{"id": "pad_main", "center_x_m": 0.0, "surface_y_m": 0.0, "width_m": 36.0}]
-        s["initial_state"] = {"position_m": {"x": -direction*distance, "y": height},
-                              "velocity_mps": {"x": direction*vx, "y": vy},
-                              "attitude_rad": 0.0, "angular_rate_radps": 0.0}
-        yield s
+        for side, direction in enumerate((1, -1)):
+            s = copy.deepcopy(anchor)
+            s.update(id=f"braking-paired-{2*i+side:03}", name=f"Descending h{height} vx{direction*vx:+} vy{vy} d{distance}",
+                     description="Matched-direction braking diagnostic; two executions per original", seed=261115+i,
+                     tags=["braking_goals_paired_v2", "flat", "descending"], metadata={"family": "descending_sideways",
+                         "grid_version": "paired_v2", "original_id": f"braking-condition-{i:03}", "condition_index": str(i),
+                         "height_m": str(height), "horizontal_speed_mps": str(vx),
+                         "vertical_speed_mps": str(vy), "distance_m": str(distance), "reflection": str(direction)})
+            s["sim"].update(max_time_s=90.0, sample_hz=120)
+            s["mission"].pop("transfer_route", None)
+            s["world"]["terrain"]["points_m"] = [{"x": -4000, "y": 0}, {"x": 4000, "y": 0}]
+            s["world"]["landing_pads"] = [{"id": "pad_main", "center_x_m": 0.0, "surface_y_m": 0.0, "width_m": 36.0}]
+            s["initial_state"] = {"position_m": {"x": -direction*distance, "y": height},
+                                  "velocity_mps": {"x": direction*vx, "y": vy},
+                                  "attitude_rad": 0.0, "angular_rate_radps": 0.0}
+            yield s
+
+
+def condition_index(case):
+    return int(case.get("condition_index", case["state_id"].rsplit("-", 1)[1]))
+
+
+def case_phase(case):
+    return "pilot" if condition_index(case) in PILOT else "development"
 
 
 def recipe(s, choice):
@@ -97,7 +112,7 @@ def analyze(rows, cases):
     for r in rows:
         assert r["choice"] not in cells[r["state_id"]]
         cells[r["state_id"]][r["choice"]] = r
-    assert len(cells) == 24 and all(set(c) == set(CHOICES) for c in cells.values())
+    assert set(cells) == set(cases) and all(set(c) == set(CHOICES) for c in cells.values())
     common = [sid for sid, c in cells.items() if all(eligible(r) for r in c.values())]
     counts = {choice: sum(eligible(c[choice]) for c in cells.values()) for choice in CHOICES}
     fixed = min(CHOICES, key=lambda c: (-counts[c], sum(cells[k][c]["result"]["fuel_used_kg"] for k in common), CHOICES.index(c)))
@@ -113,12 +128,17 @@ def analyze(rows, cases):
     distinct = sorted({r["choice"] for r in selected["hindsight"].values() if eligible(r)})
     def valuable(c):
         return c["additional_landings"] >= 2 or ((c["saving_fraction"] or 0) >= .01 and c["saving_over_1kg"] >= 3 and not c["losses"])
-    released = len(distinct) >= 2 and all(valuable(comparisons[k]) for k in ("constant", "rule"))
-    return {"originals": 24, "choices": CHOICES, "composite_successes": counts,
+    paired = any(s.get("metadata", {}).get("grid_version") == "paired_v2" for s in cases.values())
+    # The closed v1 allocation's gate is not a prospective declaration for a
+    # corrected paired population. Never release training by doubling samples.
+    released = not paired and len(distinct) >= 2 and all(valuable(comparisons[k]) for k in ("constant", "rule"))
+    originals = {s.get("metadata", {}).get("original_id", sid) for sid, s in cases.items()}
+    return {"originals": len(originals), "directional_cases": len(cells), "choices": CHOICES, "composite_successes": counts,
             "native_landings": {c: sum(r[c]["result"]["success"] for r in cells.values()) for c in CHOICES},
             "arrivals_reached": {c: sum(r[c]["result"]["arrival_status"] == "reached" for r in cells.values()) for c in CHOICES[1:]},
             "best_constant": fixed, "all_choices_common_successes": len(common), "comparisons": comparisons,
             "hindsight_distinct_choices": distinct, "learning_value_gate": released,
+            "learning_gate_status": "not_declared_for_paired_grid" if paired else "closed_v1_gate",
             "selected": {role: {sid: r["case"] for sid, r in arm.items()} for role, arm in selected.items()},
             "scope": "Exposed development opportunity; hindsight is not a deployed or learned policy"}
 
@@ -229,6 +249,7 @@ def prepare(root):
         write_new(sp, s)
         for choice in CHOICES:
             case = {"id": s["id"]+"-"+choice, "state_id": s["id"], "choice": choice,
+                    "condition_index": int(s["metadata"]["condition_index"]),
                     "scenario_path": str(sp.resolve()), "scenario_sha256": sha(sp), "constructed": True,
                     "program": {"arrival": None, "land": True}}
             if choice != "direct":
@@ -243,8 +264,8 @@ def prepare(root):
                     case["program"]["arrival"] = g["request"]
             cp = root/"cases"/(case["id"]+".json")
             write_new(cp, case)
-            items.append({"path": str(cp.resolve()), "sha256": sha(cp), "index": int(s["id"].split("-")[-1]), "constructed": case["constructed"]})
-    write_new(root/"inputs.json", {"items": items, "originals": 24, "scheduled_choices": len(items),
+            items.append({"path": str(cp.resolve()), "sha256": sha(cp), "index": condition_index(case), "constructed": case["constructed"]})
+    write_new(root/"inputs.json", {"items": items, "originals": 24, "directional_cases": 48, "grid_version": "paired_v2", "scheduled_choices": len(items),
         "constructed": sum(c["constructed"] for c in items), "construction_steps": budget.total(),
         "source_allocation_sha256": sha(root/"allocation.json")})
     print(encoded({"prepared": len(items), "construction_steps": budget.total()}))
@@ -375,14 +396,14 @@ def discover(root):
         if (root/"captures"/cid/"proof.json").exists():
             continue
         r = rowmap[cid]
-        info = read(root/("pilot" if int(r["state_id"].split("-")[-1]) in PILOT else "development")/"summaries"/(cid+".json"))["info"]
+        info = read(root/case_phase(read(r["case_path"]))/"summaries"/(cid+".json"))["info"]
         expected_steps += 3*sum(info[f] for f in FIELDS.values())+3*info["physics_steps"]+3*read(r["case_path"]).get("recipe", {}).get("physics_ticks", 0)
     budget.check(expected_steps+2_000_002)
     write_new(root/"proof-release.json", {"unix": time.time(), "cases": ids, "reserved_steps": expected_steps+2_000_002,
         "discovery_sha256": sha(root/"discovery.json"), "roles": list(a["selected"])})
     for cid in ids:
         r = rowmap[cid]
-        phase = "pilot" if int(r["state_id"].split("-")[-1]) in PILOT else "development"
+        phase = case_phase(read(r["case_path"]))
         info = read(root/phase/"summaries"/(cid+".json"))["info"]
         proof = capture(read(r["case_path"]), budget, info)
         print(encoded({"proof": cid, "verified_landing": proof["verified_target_landing"], "steps": budget.total()}), flush=True)

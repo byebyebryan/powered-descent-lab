@@ -28,3 +28,12 @@ rtk proxy experiments/coast-ignite/.venv/bin/python -B -m unittest discover -s e
 
 These opt-in scientific checks are separate from the maintained developer gate;
 ordinary repository validation requires no locally retained flight evidence.
+
+The [November 16 correction](../../docs/braking_direction_fix.md) versions the
+input generator as `paired_v2`: 24 condition identities, 48 left/right runs.
+`paired_check.py prepare|run|audit ROOT` is its bounded direct-only regression,
+with complete proof for all runs. Execute `run` from its frozen harness source;
+use `PD_BRAKING_REPO` and `PD_BRAKING_DEPS` as above. `paired_report.py
+render|export|publish ROOT` provides the separate corrected single-run report.
+It needs the explicitly selected current presentation library for `render`.
+Neither tool reopens the closed learning allocation or mutates old evidence.

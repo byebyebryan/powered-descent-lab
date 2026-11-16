@@ -1,9 +1,26 @@
 import copy
+import json
+from pathlib import Path
+import tempfile
 import unittest
 from compare_runs import join
 from lossless import pack,unpack
+from pack_edition import build
 
 class Protocols(unittest.TestCase):
+    def test_single_report_pack_does_not_require_comparison_or_study(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);source=root/'source';source.mkdir()
+            text='<html><script>\nconst reportData = {"samples":[{"x":-0.0,"y":1e-20}]};\n</script></html>'
+            (source/'flight-0.html').write_text(text)
+            for name in ['flight-0-evidence.json','flight-0-proof.json','navigation.json','report-input.json']:
+                (source/name).write_text('{}')
+            (source/'flight-0.svg').write_text('<svg/>')
+            (source/'report.html').write_text('<html>Single report</html>')
+            target=root/'packed';build(source,target)
+            self.assertTrue(json.loads((target/'packing-receipt.json').read_text())['roundtrip_html_exact'])
+            self.assertFalse((target/'data/study.json.gz').exists())
+            self.assertFalse((target/'data/compare.html.gz').exists())
     def test_numeric_literals_roundtrip(self):
         raw='{"samples":[{"x":-0.0,"y":1e-20,"s":"quoted \\\" }"},{"x":0.0,"y":2.35,"s":"plain"}]}';pool={};self.assertEqual(unpack(pack(raw,pool),pool),raw)
     def test_join_accounts_for_changes_and_unmatched_without_name_matching(self):

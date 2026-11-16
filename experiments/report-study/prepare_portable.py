@@ -29,7 +29,8 @@ def build(packed,target,vendor):
     source=Path(receipt['source']);manifest={'schema_version':1,'source_base':'http://starship:8000/'+source.name+'/','assets':assets,'rich_details':receipt['rich_details'],'source_packing_sha256':hashlib.sha256((packed/'packing-receipt.json').read_bytes()).hexdigest()}
     write(ui/'asset-manifest.json',json.dumps(manifest,indent=2)+'\n')
     write(ui/'report.html',wrapper('Complete study and mission review',"await PdSavedAssets.page('report.html');"))
-    write(ui/'compare.html',wrapper('Paired flight inspection',"await PdSavedAssets.page('compare.html');"))
+    if (packed/'data/compare.html.gz').exists():
+        write(ui/'compare.html',wrapper('Paired flight inspection',"await PdSavedAssets.page('compare.html');"))
     write(ui/'detail.html',wrapper('Complete saved rich flight',"const key=new URLSearchParams(location.search).get('case');if(!/^\\d+$/.test(key||''))throw Error('Unknown case');await PdSavedAssets.showDetail(key);"))
     code="const p=new URLSearchParams(location.search);let value;if(p.has('file'))value=await PdSavedAssets.json(p.get('file'));else{const r=await PdSavedAssets.record(p.get('case'));value=r.record[p.get('kind')==='proof'?'proof':'evidence'];}document.getElementById('loading').textContent='Recorded source evidence';const pre=document.createElement('pre');pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';pre.textContent=JSON.stringify(value,null,2);document.body.append(pre);if(value.source_evaluation_href){const m=await PdSavedAssets.manifest,a=document.createElement('a');a.href=new URL(value.source_evaluation_href,m.source_base);a.textContent='Open full native capture on the lab archive (8000)';document.body.prepend(a);}"
     write(ui/'evidence.html',wrapper('Saved source and proof evidence',code))

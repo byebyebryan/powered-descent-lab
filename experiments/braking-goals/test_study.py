@@ -12,10 +12,20 @@ class StudyChecks(unittest.TestCase):
     def test_grid_varies_physical_coordinates_and_is_actually_descending(self):
         anchor = study.read(study.REPO/"fixtures/scenarios/flat_terminal_descent.json")
         cases = list(study.scenarios(anchor))
-        self.assertEqual(len(cases), 24)
+        self.assertEqual(len(cases), 48)
         physical = {(s["initial_state"]["position_m"]["y"], abs(s["initial_state"]["position_m"]["x"]),
                      abs(s["initial_state"]["velocity_mps"]["x"]), s["initial_state"]["velocity_mps"]["y"]) for s in cases}
         self.assertEqual(len(physical), 24)
+        for right, left in zip(cases[::2], cases[1::2]):
+            self.assertNotEqual(right["id"], left["id"])
+            self.assertEqual(right["metadata"]["original_id"], left["metadata"]["original_id"])
+            self.assertEqual(right["seed"], left["seed"])
+            for key in ("position_m", "velocity_mps"):
+                self.assertEqual(right["initial_state"][key]["x"], -left["initial_state"][key]["x"])
+                self.assertEqual(right["initial_state"][key]["y"], left["initial_state"][key]["y"])
+        for distance in (800, 1600):
+            for direction in (-1, 1):
+                self.assertEqual(sum(float(s["metadata"]["distance_m"]) == distance and int(s["metadata"]["reflection"]) == direction for s in cases), 12)
         self.assertTrue(all(s["initial_state"]["velocity_mps"]["y"] < 0 for s in cases))
         for s in cases:
             r = study.recipe(s, "t4-b100")
@@ -24,7 +34,11 @@ class StudyChecks(unittest.TestCase):
             self.assertLess(a["x"]*s["initial_state"]["velocity_mps"]["x"], 0)
 
     def artificial(self, vary=False):
-        cases = {s["id"]: s for s in study.scenarios(study.read(study.REPO/"fixtures/scenarios/flat_terminal_descent.json"))}
+        # Synthetic unpaired inputs exercise the historical gate. The paired
+        # generator has a separate regression prohibiting inherited release.
+        cases = {s["id"]: s for s in list(study.scenarios(study.read(study.REPO/"fixtures/scenarios/flat_terminal_descent.json")))[::2]}
+        for s in cases.values():
+            s["metadata"].pop("grid_version")
         rows = []
         for i, sid in enumerate(cases):
             for choice in study.CHOICES:
@@ -59,6 +73,14 @@ class StudyChecks(unittest.TestCase):
     def test_real_choice_headroom_can_release_gate(self):
         rows, cases = self.artificial(vary=True)
         self.assertTrue(study.analyze(rows, cases)["learning_value_gate"])
+
+    def test_paired_inputs_cannot_inherit_the_closed_learning_gate(self):
+        rows, cases = self.artificial(vary=True)
+        for s in cases.values():
+            s["metadata"]["grid_version"] = "paired_v2"
+        a = study.analyze(rows, cases)
+        self.assertFalse(a["learning_value_gate"])
+        self.assertEqual(a["learning_gate_status"], "not_declared_for_paired_grid")
 
     def native_proof(self, success):
         with tempfile.TemporaryDirectory() as td:

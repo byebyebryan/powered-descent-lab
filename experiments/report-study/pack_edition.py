@@ -60,7 +60,8 @@ def build(source,target):
     flush()
     (data/'index.json').write_text(json.dumps({'schema_version':1,'cases':index},separators=(',',':')))
     for name in ['navigation.json','report-input.json','study.json']:
-        (data/(name+'.gz')).write_bytes(compressed(json.loads((source/name).read_text())))
+        if (source/name).exists():
+            (data/(name+'.gz')).write_bytes(compressed(json.loads((source/name).read_text())))
     (data/'report.html.gz').write_bytes(__import__('gzip').compress((source/'report.html').read_bytes(),6,mtime=0))
     for name in ['compare.html','comparison-review.json','source-bindings.json','source-declarations.json']:
         if (source/name).exists():(data/(name+'.gz')).write_bytes(__import__('gzip').compress((source/name).read_bytes(),6,mtime=0))

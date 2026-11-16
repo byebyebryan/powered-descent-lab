@@ -135,3 +135,11 @@ study stays below its three-hour deadline, 400-million-step, 192-capture and
 3 GiB output/publication caps. Its local presentation environment is isolated
 from the frozen flight runtime. Cargo caches from the developer gate are
 separate from study outputs; no cache or retained-evidence cleanup is performed.
+
+## November 16 correction
+
+The [direction/status correction](braking_direction_fix.md) fixes the generator's
+direction-distance confound and exposes planning rejection separately from burn
+activation in maintained report rows. It uses a new matched-direction regression
+allocation and immutable report; this closed study's inputs, captures, results
+and failed learning gate remain unchanged.

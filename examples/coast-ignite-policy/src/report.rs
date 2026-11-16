@@ -43,6 +43,33 @@ struct LoadedCapture {
     hash: String,
 }
 
+/// Saved execution status is independent of the native physical outcome.
+/// In particular, an unstarted burn's coast-to-impact is not a failed burn.
+fn landing_execution(info: &serde_json::Value) -> Option<&'static str> {
+    let search = info.get("landing_search")?;
+    if search.get("activation").is_some_and(|v| !v.is_null()) {
+        return Some(if info["native_success"] == true {
+            "Landing burn activated"
+        } else {
+            "Landing burn activated; landing failed"
+        });
+    }
+    if search["no_plan"] == true {
+        return Some(if info.get("arrival").is_some_and(|v| !v.is_null()) {
+            "Arrival ran; no landing plan"
+        } else {
+            "No plan / no burn"
+        });
+    }
+    if search
+        .get("chosen_coast_ticks")
+        .is_some_and(|v| !v.is_null())
+    {
+        return Some("Landing planned; burn not activated");
+    }
+    None
+}
+
 fn load_capture(row: &Row) -> PyResult<LoadedCapture> {
     let root = Path::new(&row.capture);
     let bytes = std::fs::read(root.join("evaluation.json")).map_err(error)?;
@@ -374,6 +401,12 @@ pub fn render_report(spec_json: &str, output: &str) -> PyResult<()> {
             batch::escape_html(&contact),
             batch::escape_html(&source_href)
         );
+        if let Some(status) = landing_execution(&info) {
+            context.push_str(&format!(
+                "<p class=\"landing-execution-status\"><strong>Landing execution:</strong> {}. Physical outcome and replay evidence are recorded separately.</p>",
+                batch::escape_html(status)
+            ));
+        }
         if let Some(extra) = &row.context_html {
             context.push_str(extra);
         }
@@ -493,6 +526,13 @@ pub fn render_report(spec_json: &str, output: &str) -> PyResult<()> {
             ],
         };
         let arrival_status = info.pointer("/arrival/status").and_then(|v| v.as_str());
+        if let Some(status) = landing_execution(&info) {
+            attempt.display_values.push(campaign_view::display_text(
+                "landing_execution",
+                "Landing execution",
+                status,
+            ));
+        }
         if spec.require_arrival_for_fuel {
             attempt.display_values.push(campaign_view::display_text(
                 "arrival_status",
@@ -700,4 +740,34 @@ pub fn render_report(spec_json: &str, output: &str) -> PyResult<()> {
     )
     .map_err(error)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod execution_tests {
+    use super::landing_execution;
+    use serde_json::json;
+
+    #[test]
+    fn distinguishes_rejection_coast_and_activated_failure() {
+        let mut info = json!({"landing_search":{"no_plan":true,"activation":null},"arrival":null,"native_success":false});
+        assert_eq!(landing_execution(&info), Some("No plan / no burn"));
+        info["arrival"] = json!({"status":"reached"});
+        assert_eq!(
+            landing_execution(&info),
+            Some("Arrival ran; no landing plan")
+        );
+        info["landing_search"] = json!({"no_plan":false,"activation":null,"chosen_coast_ticks":60});
+        assert_eq!(
+            landing_execution(&info),
+            Some("Landing planned; burn not activated")
+        );
+        info["landing_search"]["activation"] = json!({"physics_step":60});
+        assert_eq!(
+            landing_execution(&info),
+            Some("Landing burn activated; landing failed")
+        );
+        info["native_success"] = json!(true);
+        assert_eq!(landing_execution(&info), Some("Landing burn activated"));
+        assert_eq!(landing_execution(&json!({})), None);
+    }
 }

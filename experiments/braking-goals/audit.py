@@ -4,7 +4,7 @@ import collections
 import hashlib
 import json
 from pathlib import Path
-from study import COUNTERS, FIELDS, PILOT, TIMING, Budget, compact, read, sha, validate, write_new
+from study import COUNTERS, FIELDS, PILOT, TIMING, Budget, case_phase, compact, condition_index, read, sha, validate, write_new
 from audit_actuation import observed_arrival
 from audit_reference_study import selection, subset
 
@@ -29,16 +29,16 @@ def audit(root, pilot=False):
         if not case["constructed"]:
             assert row["result"]["arrival_status"] == "construction_failed" and not row["result"]["success"]
             continue
-        phase = "pilot" if int(row["state_id"].split("-")[-1]) in PILOT else "development"
+        phase = case_phase(case)
         info = read(root/phase/"summaries"/(case["id"]+".json"))["info"]
         assert compact(info) == row["result"]
         if info["landing_search"]["selector"]:
             selection(info, TIMING)
     proofs = list((root/"captures").glob("*/proof.json"))
     if pilot:
-        assert len(proofs) == 8
+        assert len(proofs) == sum(r["choice"] in ("direct", "t4-b100") for r in rows)
     else:
-        pilot_proofs = {r["case"] for r in rows if int(r["state_id"].split("-")[-1]) in PILOT
+        pilot_proofs = {r["case"] for r in rows if condition_index(read(r["case_path"])) in PILOT
                         and r["choice"] in ("direct", "t4-b100")}
         assert set(p.parent.name for p in proofs) == set(read(root/"comparison-proof.json")["cases"]) | pilot_proofs
     for pp in proofs:
@@ -110,7 +110,9 @@ def audit(root, pilot=False):
             assert hashlib.sha256(content[:-len(suffix)]).hexdigest() == expected_sha, ("foreign history changed", name)
     budget = Budget(root)
     assert budget.counts == counts
-    return {"passed": True, "rows": len(rows), "independent_originals": len({r["state_id"] for r in rows}),
+    originals = {read(read(r["case_path"])["scenario_path"]).get("metadata", {}).get("original_id", r["state_id"]) for r in rows}
+    return {"passed": True, "rows": len(rows), "independent_originals": len(originals),
+            "directional_executions": len({r["state_id"] for r in rows}),
             "complete_captures": len(proofs), "reconstructions": 2*len(proofs), "charged_steps": sum(counts.values()),
             "counts": counts, "bytes": budget.check(), "event_sha256": sha(root/"events.jsonl"),
             "allocation_sha256": sha(root/"allocation.json"), "foreign_files_preserved": len(baseline["files"]),
