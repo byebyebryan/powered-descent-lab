@@ -118,6 +118,7 @@ impl BodyAwareTerminalReferenceV1 {
             horizontal_coefficients_mps2: self.horizontal_coefficients_mps2,
             initial_vertical_acceleration_mps2: self.initial_vertical_acceleration_mps2,
             vertical_acceleration_delta_mps2: self.vertical_acceleration_delta_mps2,
+            vertical_shape_coefficients_mps2: None,
         }
     }
 

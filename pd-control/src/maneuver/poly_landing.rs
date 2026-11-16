@@ -19,6 +19,7 @@ pub struct PolynomialLandingController {
     next_tick: u64,
     deadline: u64,
     checked_admission: bool,
+    vertical_shape_mps2: Option<f64>,
     feedback: ManeuverFeedbackV2,
 }
 
@@ -71,6 +72,7 @@ impl PolynomialLandingController {
             next_tick: first_command_physics_step,
             deadline: absolute_deadline_physics_step,
             checked_admission: false,
+            vertical_shape_mps2: None,
             feedback: ManeuverFeedbackV2 {
                 schema_version: 2,
                 accepted: None,
@@ -97,6 +99,28 @@ impl PolynomialLandingController {
         )?;
         controller.checked_admission = true;
         Ok(controller)
+    }
+
+    /// Separate opt-in reference family. Thrust/fuel admission and native command
+    /// mapping remain the same; callers must still validate rotation and contact.
+    pub fn new_checked_shaped(
+        scenario: &ScenarioSpec,
+        first_command_physics_step: u64,
+        absolute_deadline_physics_step: u64,
+        vertical_shape_mps2: f64,
+    ) -> Result<Self, ManeuverInputErrorV1> {
+        if !vertical_shape_mps2.is_finite() || vertical_shape_mps2 <= 0.0 {
+            return Err(ManeuverInputErrorV1::InvalidInput(
+                "invalid vertical shape".into(),
+            ));
+        }
+        let mut c = Self::new_checked(
+            scenario,
+            first_command_physics_step,
+            absolute_deadline_physics_step,
+        )?;
+        c.vertical_shape_mps2 = Some(vertical_shape_mps2);
+        Ok(c)
     }
 
     fn check_observation(&self, observation: &Observation) -> Result<(), String> {
@@ -137,7 +161,7 @@ impl PolynomialLandingController {
 
 impl ManeuverControllerV2 for PolynomialLandingController {
     fn descriptor(&self) -> ManeuverDescriptorV2 {
-        ManeuverDescriptorV2 {
+        let mut descriptor = ManeuverDescriptorV2 {
             schema_version: 2,
             implementation: if self.checked_admission {
                 "polynomial-landing-controller-v2"
@@ -168,7 +192,15 @@ impl ManeuverControllerV2 for PolynomialLandingController {
             coast_owner: "external planner/prefix; no controller coast command".into(),
             command_mapping: "paired native inverse; raw engine setting and absolute attitude"
                 .into(),
+        };
+        if let Some(shape) = self.vertical_shape_mps2 {
+            descriptor.implementation = "polynomial-landing-shaped-controller-v1".into();
+            descriptor.backend.implementation = "polynomial_landing_vertical_shape_v1".into();
+            descriptor.backend.configuration["reference_family"] =
+                "quadratic_horizontal_quadratic_vertical_exact_discrete".into();
+            descriptor.backend.configuration["initial_vertical_shape_mps2"] = shape.into();
         }
+        descriptor
     }
 
     fn submit(
@@ -241,15 +273,21 @@ impl ManeuverControllerV2 for PolynomialLandingController {
         };
         self.feedback.constructions += 1;
         let construction = (|| {
-            let reference = build_reference(
-                &self.ctx,
-                LandingKinematicsV1 {
-                    position_m: observation.position_m,
-                    velocity_mps: observation.velocity_mps,
-                },
-                end,
-                end_tick - observation.physics_step,
-            )?;
+            let start = LandingKinematicsV1 {
+                position_m: observation.position_m,
+                velocity_mps: observation.velocity_mps,
+            };
+            let reference = if let Some(shape) = self.vertical_shape_mps2 {
+                crate::poly_landing::build_shaped_reference(
+                    &self.ctx,
+                    start,
+                    end,
+                    end_tick - observation.physics_step,
+                    shape,
+                )?
+            } else {
+                build_reference(&self.ctx, start, end, end_tick - observation.physics_step)?
+            };
             let first = paired_mean(&reference, &self.ctx, 0);
             paired_throttle(
                 &self.ctx,

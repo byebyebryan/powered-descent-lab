@@ -20,6 +20,8 @@ pub struct PolynomialReferenceV1 {
     pub horizontal_coefficients_mps2: [f64; 3],
     pub initial_vertical_acceleration_mps2: f64,
     pub vertical_acceleration_delta_mps2: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertical_shape_coefficients_mps2: Option<[f64; 3]>,
 }
 
 fn solve_three(mut a: [[f64; 4]; 3]) -> Result<[f64; 3], String> {
@@ -94,12 +96,62 @@ pub fn build_reference(
         initial_vertical_acceleration_mps2: 6.0 * s / (n * (n + 1.0)) - 2.0 * d / n,
         vertical_acceleration_delta_mps2: 6.0 * d / (n * (n - 1.0))
             - 12.0 * s / (n * (n + 1.0) * (n - 1.0)),
+        vertical_shape_coefficients_mps2: None,
     };
+    Ok(reference)
+}
+
+/// Optional vertical curvature with zero discrete endpoint position/velocity
+/// contribution. The accepted affine reference remains the zero-shape path.
+pub fn build_shaped_reference(
+    context: &RunContext,
+    start: LandingKinematicsV1,
+    end: LandingKinematicsV1,
+    steps: u64,
+    initial_shape_mps2: f64,
+) -> Result<PolynomialReferenceV1, String> {
+    if !initial_shape_mps2.is_finite() || initial_shape_mps2 <= 0.0 || steps < 4 {
+        return Err(
+            "vertical shape requires positive finite acceleration and at least four ticks".into(),
+        );
+    }
+    let mut reference = build_reference(context, start, end, steps)?;
+    let n = steps as f64;
+    let sj = n * (n - 1.0) / 2.0;
+    let sj2 = n * (n - 1.0) * (2.0 * n - 1.0) / 6.0;
+    let sj3 = sj * sj;
+    reference.vertical_shape_coefficients_mps2 = Some(solve_three([
+        [n, sj / (n - 1.0), sj2 / (n - 1.0).powi(2), 0.0],
+        [
+            n * (n + 1.0) / 2.0,
+            (n * sj - sj2) / (n - 1.0),
+            (n * sj2 - sj3) / (n - 1.0).powi(2),
+            0.0,
+        ],
+        [1.0, 0.0, 0.0, initial_shape_mps2],
+    ])?);
     Ok(reference)
 }
 
 impl PolynomialReferenceV1 {
     fn net_acceleration(&self, tick: u64) -> Vec2 {
+        if let Some(c) = self.vertical_shape_coefficients_mps2 {
+            let k = tick.min(self.physics_ticks - 1);
+            let u = k as f64 / (self.physics_ticks - 1) as f64;
+            let h = self.horizontal_coefficients_mps2;
+            return Vec2::new(
+                if tick >= self.physics_ticks {
+                    0.0
+                } else {
+                    h[0] + h[1] * u + h[2] * u * u
+                },
+                self.initial_vertical_acceleration_mps2
+                    + self.vertical_acceleration_delta_mps2 * k as f64
+                    + c[0]
+                    + c[1] * u
+                    + c[2] * u * u,
+            );
+        }
         if tick >= self.physics_ticks {
             return Vec2::new(
                 0.0,
@@ -149,7 +201,7 @@ impl PolynomialReferenceV1 {
                     + c[2] * (k * sj2 - sj3) / (n1 * n1));
         let ay = self.initial_vertical_acceleration_mps2;
         let day = self.vertical_acceleration_delta_mps2;
-        LandingKinematicsV1 {
+        let mut state = LandingKinematicsV1 {
             position_m: Vec2::new(
                 x,
                 self.start.position_m.y
@@ -160,7 +212,16 @@ impl PolynomialReferenceV1 {
                 vx,
                 self.start.velocity_mps.y + dt * (ay * k + day * k * (k - 1.0) / 2.0),
             ),
+        };
+        if let Some(c) = self.vertical_shape_coefficients_mps2 {
+            state.velocity_mps.y += dt * (c[0] * k + c[1] * sj / n1 + c[2] * sj2 / (n1 * n1));
+            state.position_m.y += dt
+                * dt
+                * (c[0] * k * (k + 1.0) / 2.0
+                    + c[1] * (k * sj - sj2) / n1
+                    + c[2] * (k * sj2 - sj3) / (n1 * n1));
         }
+        state
     }
 }
 

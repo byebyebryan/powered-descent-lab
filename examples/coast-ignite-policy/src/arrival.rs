@@ -200,6 +200,7 @@ pub struct ArrivalEpisode {
     native_success: bool,
     minimum_fuel_timing: bool,
     extended_timing_bank: bool,
+    recovery_timing: bool,
     measurements: Option<ExecutionMeasurements>,
 }
 
@@ -225,10 +226,11 @@ impl ArrivalEpisode {
             .map(|s| decode(&format!("\"{s}\"")))
             .transpose()?;
         let recipe: Option<WitnessRecipe> = witness_recipe_json.map(decode).transpose()?;
-        let (minimum_fuel_timing, extended_timing_bank) = match timing_selection {
-            None | Some("first_feasible_v1") => (false, false),
-            Some("minimum_fuel_grid_v1") => (true, false),
-            Some("minimum_fuel_extended_grid_v1") => (true, true),
+        let (minimum_fuel_timing, extended_timing_bank, recovery_timing) = match timing_selection {
+            None | Some("first_feasible_v1") => (false, false, false),
+            Some("minimum_fuel_grid_v1") => (true, false, false),
+            Some("minimum_fuel_extended_grid_v1") => (true, true, false),
+            Some("extended_grid_with_recovery_v2") => (true, true, true),
             Some(_) => return Err(error("unknown timing selection profile")),
         };
         if minimum_fuel_timing && recipe.is_some() {
@@ -286,7 +288,9 @@ impl ArrivalEpisode {
             ))
         };
         if minimum_fuel_timing && let Executor::Guidance(c) = &mut controller {
-            if extended_timing_bank {
+            if recovery_timing {
+                c.use_recovery_timing().map_err(error)?;
+            } else if extended_timing_bank {
                 c.use_extended_minimum_fuel_timing().map_err(error)?;
             } else {
                 c.use_minimum_fuel_timing().map_err(error)?;
@@ -312,7 +316,9 @@ impl ArrivalEpisode {
                 .ok_or_else(|| error("timing descriptor configuration must be an object"))?
                 .insert(
                     "timing_selection".into(),
-                    if extended_timing_bank {
+                    if recovery_timing {
+                        "extended_grid_with_recovery_v2"
+                    } else if extended_timing_bank {
                         "minimum_fuel_extended_grid_v1"
                     } else {
                         "minimum_fuel_grid_v1"
@@ -353,6 +359,7 @@ impl ArrivalEpisode {
             native_success: false,
             minimum_fuel_timing,
             extended_timing_bank,
+            recovery_timing,
             measurements: measure_timing.then(ExecutionMeasurements::default),
             profile,
             witness_recipe: recipe,
@@ -482,7 +489,9 @@ impl ArrivalEpisode {
         let o = e.observation();
         let mut value = serde_json::json!({"physics_steps":o.physics_step,"stop":e.stop(),"fingerprint":format!("{:x}",self.fingerprint.clone().finalize()),"native_success":self.native_success,"observation":o,"feedback":self.controller.feedback(),"arrival":self.controller.arrival(),"landing_search":self.controller.landing_search(),"model_steps":self.controller.model_steps(),"forecast_steps":self.controller.forecast_steps()});
         if self.minimum_fuel_timing {
-            value["timing_selection"] = if self.extended_timing_bank {
+            value["timing_selection"] = if self.recovery_timing {
+                "extended_grid_with_recovery_v2"
+            } else if self.extended_timing_bank {
                 "minimum_fuel_extended_grid_v1"
             } else {
                 "minimum_fuel_grid_v1"

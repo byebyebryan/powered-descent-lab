@@ -94,3 +94,7 @@ new accounting. Campaign work is 19,854,392 charged steps, under the declared
 60-million-step, 48-capture and 768 MiB output/publication bounds. No RL updates
 or new learning/confirmation allocation occur. Changes are committed locally;
 push, cleanup, fallback-control changes and default promotion are outside this fix.
+
+The subsequent [Poly search recovery](poly_search_recovery.md) addresses finite
+reference/search limitations as a separate, explicitly named controller mode.
+Its results do not replace this unchanged-controller baseline.

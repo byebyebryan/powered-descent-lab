@@ -37,3 +37,9 @@ use `PD_BRAKING_REPO` and `PD_BRAKING_DEPS` as above. `paired_report.py
 render|export|publish ROOT` provides the separate corrected single-run report.
 It needs the explicitly selected current presentation library for `render`.
 Neither tool reopens the closed learning allocation or mutates old evidence.
+
+The separate [Poly search recovery](../../docs/poly_search_recovery.md) adds an
+opt-in controller/search mode and a retained-input regression, with no RL.
+`search_recovery.py ROOT BASELINE NATIVE_LIBRARY` executes that declared check
+from frozen source. It requires a new create-only allocation with an explicit
+prior-work charge and preservation receipt; the completed allocation is closed.

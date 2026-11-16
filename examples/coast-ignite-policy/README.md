@@ -17,3 +17,9 @@ optional for the ordinary workspace tests; PyO3 uses the normal linkable Python.
 ```sh
 rtk proxy cargo test -p pd-coast-ignite-example
 ```
+
+`ArrivalEpisode` also exposes the explicit experimental selector
+`timing_selection="extended_grid_with_recovery_v2"`. It preserves successful
+extended-bank flights and tries longer/shaped references after no-plan. The
+[recovery record](../../docs/poly_search_recovery.md) owns its limited retained-input
+evidence and fuel/time costs. Existing selector names and defaults are unchanged.

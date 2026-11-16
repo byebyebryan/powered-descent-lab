@@ -21,6 +21,93 @@ pub struct ArrivalLandingProgram {
 mod tests {
     use super::*;
 
+    fn shallow_entry(direction: f64) -> ScenarioSpec {
+        let mut s: ScenarioSpec = serde_json::from_str(include_str!(
+            "../../../fixtures/scenarios/flat_terminal_descent.json"
+        ))
+        .unwrap();
+        s.initial_state.position_m = pd_core::Vec2::new(-800.0 * direction, 450.0);
+        s.initial_state.velocity_mps = pd_core::Vec2::new(180.0 * direction, -20.0);
+        s.initial_state.attitude_rad = 0.0;
+        s.initial_state.angular_rate_radps = 0.0;
+        s.sim.max_time_s = 90.0;
+        s
+    }
+
+    #[test]
+    fn recovery_executes_the_native_forecast_for_both_shallow_entry_directions() {
+        for direction in [-1.0, 1.0] {
+            let s = shallow_entry(direction);
+            let ctx = RunContext::from_scenario(&s).unwrap();
+            let mut live = SimulationState::new(&ctx).unwrap();
+            let original = live.build_observation(&ctx);
+            let program = ArrivalLandingProgram {
+                arrival: None,
+                land: true,
+            };
+            let mut old = ArrivalLandingController::new(&s, program.clone()).unwrap();
+            old.use_extended_minimum_fuel_timing().unwrap();
+            old.frame(&original, 2_000_000).unwrap();
+            assert!(old.landing_search().no_plan);
+            let mut c = ArrivalLandingController::new(&s, program).unwrap();
+            c.use_recovery_timing().unwrap();
+            let mut frame = c.frame(&original, 2_000_000).unwrap();
+            assert_eq!(live.build_observation(&ctx), original);
+            assert!(!c.landing_search().no_plan);
+            assert_eq!(c.landing_search().chosen_vertical_shape_mps2, Some(0.5));
+            let expected = c.landing_search().candidates.last().unwrap().clone();
+            loop {
+                live.set_command(frame.command);
+                for _ in 0..2 {
+                    let contact = live.step_physics_and_classify_contact(&ctx);
+                    if contact != ContactClassification::None {
+                        assert_eq!(
+                            contact,
+                            ContactClassification::StableTouchdown { on_target: true }
+                        );
+                        assert_eq!(
+                            live.physics_step,
+                            expected["contact_tick"].as_u64().unwrap()
+                        );
+                        assert_eq!(
+                            live.fuel_kg,
+                            expected["remaining_fuel_kg"].as_f64().unwrap()
+                        );
+                        assert!(live.physics_step < c.deadline);
+                        break;
+                    }
+                }
+                if live.contact_diagnostics(&ctx).classification != ContactClassification::None {
+                    break;
+                }
+                frame = c.frame(&live.build_observation(&ctx), 2_000_000).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn recovery_resource_exhaustion_closes_without_issuing_a_partial_plan() {
+        let s = shallow_entry(1.0);
+        let ctx = RunContext::from_scenario(&s).unwrap();
+        let o = SimulationState::new(&ctx).unwrap().build_observation(&ctx);
+        let p = ArrivalLandingProgram {
+            arrival: None,
+            land: true,
+        };
+        let mut old = ArrivalLandingController::new(&s, p.clone()).unwrap();
+        old.use_extended_minimum_fuel_timing().unwrap();
+        old.frame(&o, 2_000_000).unwrap();
+        let mut c = ArrivalLandingController::new(&s, p).unwrap();
+        c.use_recovery_timing().unwrap();
+        assert!(
+            c.frame(&o, old.landing_search().forecast_steps)
+                .unwrap_err()
+                .contains("resource limit")
+        );
+        assert!(c.landing_search().activation.is_none());
+        assert!(c.frame(&o, 2_000_000).unwrap_err().contains("closed"));
+    }
+
     #[test]
     fn extended_bank_contains_the_original_and_timing_measurements_do_not_change_decisions() {
         let mut s: ScenarioSpec = serde_json::from_str(include_str!(
@@ -87,6 +174,22 @@ mod tests {
                 .unwrap()
         };
         assert!(best(&extended) >= best(&original));
+        let mut recovery = ArrivalLandingController::new(
+            &s,
+            ArrivalLandingProgram {
+                arrival: None,
+                land: true,
+            },
+        )
+        .unwrap();
+        recovery.use_recovery_timing().unwrap();
+        assert_eq!(recovery.frame(&o, 2_000_000).unwrap(), plain);
+        assert!(recovery.landing_search().recovery_attempted.is_none());
+        let mut a = serde_json::to_value(extended.landing_search()).unwrap();
+        let mut b = serde_json::to_value(recovery.landing_search()).unwrap();
+        a.as_object_mut().unwrap().remove("selector");
+        b.as_object_mut().unwrap().remove("selector");
+        assert_eq!(a, b);
     }
 
     #[test]
@@ -302,6 +405,10 @@ pub struct LandingSearchFeedback {
     pub activation: Option<Observation>,
     pub no_plan: bool,
     pub reference_exhausted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_attempted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_vertical_shape_mps2: Option<f64>,
 }
 
 pub struct ArrivalLandingController {
@@ -320,6 +427,7 @@ pub struct ArrivalLandingController {
     closed: bool,
     minimum_fuel_timing: bool,
     extended_timing_bank: bool,
+    recovery_timing: bool,
     measure_timing: bool,
     selection_wall_ns: Option<u64>,
 }
@@ -351,6 +459,7 @@ impl ArrivalLandingController {
             closed: false,
             minimum_fuel_timing: false,
             extended_timing_bank: false,
+            recovery_timing: false,
             measure_timing: false,
             selection_wall_ns: None,
         })
@@ -385,6 +494,15 @@ impl ArrivalLandingController {
     pub fn use_extended_minimum_fuel_timing(&mut self) -> Result<(), String> {
         self.use_minimum_fuel_timing()?;
         self.extended_timing_bank = true;
+        Ok(())
+    }
+
+    /// Preserve the full extended-bank selection when it succeeds. Only on
+    /// no-plan, try prepared coasts and longer/vertically shaped references.
+    /// Recovery stops at its first native-verified landing, not a fuel optimum.
+    pub fn use_recovery_timing(&mut self) -> Result<(), String> {
+        self.use_extended_minimum_fuel_timing()?;
+        self.recovery_timing = true;
         Ok(())
     }
 
@@ -432,7 +550,9 @@ impl ArrivalLandingController {
     }
 
     fn select(&mut self, o: &Observation, remaining_work: u64) -> Result<(), String> {
-        self.selection.selector = if self.extended_timing_bank {
+        self.selection.selector = if self.recovery_timing {
+            "poly_native_extended_grid_with_recovery_v2"
+        } else if self.extended_timing_bank {
             "poly_native_minimum_fuel_extended_coast_duration_grid_v1"
         } else if self.minimum_fuel_timing {
             "poly_native_minimum_fuel_coast_duration_grid_v1"
@@ -461,109 +581,11 @@ impl ArrivalLandingController {
                 if end + 4 > self.deadline {
                     continue;
                 }
-                // Native zero-thrust translation is independent of pointing.
-                let mut entry = self.state_at(o)?;
-                for _ in 0..coast {
-                    if self.selection.forecast_steps >= remaining_work {
-                        return Err("landing forecast resource limit".into());
-                    }
-                    entry.set_command(Command {
-                        throttle_frac: 0.0,
-                        target_attitude_rad: o.attitude_rad,
-                    });
-                    let contact = entry.step_physics_and_classify_contact(&self.ctx);
-                    self.selection.forecast_steps += 1;
-                    if contact != ContactClassification::None {
-                        break;
-                    }
-                }
-                if entry.physics_step != start
-                    || entry.contact_diagnostics(&self.ctx).classification
-                        != ContactClassification::None
+                if let Some((fuel, attitude)) =
+                    self.try_candidate(o, remaining_work, coast, duration_s * 120, None)?
+                    && fuel > best_remaining_fuel
                 {
-                    self.selection.candidates.push(serde_json::json!({"coast_ticks":coast,"duration_ticks":duration_s*120,"result":"coast_contact"}));
-                    continue;
-                }
-                let projected = entry.build_observation(&self.ctx);
-                let mut burn =
-                    PolynomialLandingController::new_checked(&self.scenario, start, self.deadline)
-                        .map_err(|e| format!("{e:?}"))?;
-                let request = ManeuverRequestV2 {
-                    schema_version: 2,
-                    id: "arrival-then-poly-once".into(),
-                    goal: ManeuverGoalV2::LandOnMissionTargetAt {
-                        target_pad_id: self.ctx.target_pad.id.clone(),
-                        reference_end_physics_step: end,
-                    },
-                };
-                let admission = burn.submit(&request, &projected)?;
-                self.selection.actuation_checks += burn.feedback().admission_actuation_checks;
-                if admission != AdmissionV2::Accepted {
-                    self.selection.candidates.push(serde_json::json!({"coast_ticks":coast,"duration_ticks":duration_s*120,"admission":admission}));
-                    continue;
-                }
-                let reference = burn.feedback().accepted.unwrap().reference;
-                let thrust = crate::poly_landing::paired_mean(&reference, &self.ctx, 0);
-                let attitude = thrust.x.atan2(thrust.y);
-                // Repeat the coast with preparation, then reconstruct the exact
-                // adapter at its actual predicted activation observation.
-                let mut forecast = self.state_at(o)?;
-                let mut contact = ContactClassification::None;
-                for _ in 0..coast {
-                    if self.selection.forecast_steps >= remaining_work {
-                        return Err("landing forecast resource limit".into());
-                    }
-                    forecast.set_command(Command {
-                        throttle_frac: 0.0,
-                        target_attitude_rad: attitude,
-                    });
-                    contact = forecast.step_physics_and_classify_contact(&self.ctx);
-                    self.selection.forecast_steps += 1;
-                    if contact != ContactClassification::None {
-                        break;
-                    }
-                }
-                if contact != ContactClassification::None {
-                    continue;
-                }
-                let mut burn =
-                    PolynomialLandingController::new_checked(&self.scenario, start, self.deadline)
-                        .map_err(|e| format!("{e:?}"))?;
-                if burn.submit(&request, &forecast.build_observation(&self.ctx))?
-                    != AdmissionV2::Accepted
-                {
-                    return Err("deterministic prepared-coast admission changed".into());
-                }
-                self.selection.actuation_checks += burn.feedback().admission_actuation_checks;
-                while forecast.physics_step < end + 4 && contact == ContactClassification::None {
-                    let ManeuverFrameV2::Command(frame) =
-                        burn.frame(&forecast.build_observation(&self.ctx))?
-                    else {
-                        break;
-                    };
-                    forecast.set_command(frame.command);
-                    for _ in 0..2 {
-                        if self.selection.forecast_steps >= remaining_work {
-                            return Err("landing forecast resource limit".into());
-                        }
-                        contact = forecast.step_physics_and_classify_contact(&self.ctx);
-                        self.selection.forecast_steps += 1;
-                        if contact != ContactClassification::None {
-                            break;
-                        }
-                    }
-                }
-                let pass = contact == ContactClassification::StableTouchdown { on_target: true };
-                let mut candidate = serde_json::json!({"coast_ticks":coast,"duration_ticks":duration_s*120,"contact":contact,"contact_tick":forecast.physics_step,"result":if pass{"predicted_target_landing"}else{"forecast_failed"}});
-                if self.minimum_fuel_timing {
-                    candidate["remaining_fuel_kg"] = forecast.fuel_kg.into();
-                    candidate["speed_mps"] = forecast.velocity_mps.length().into();
-                    candidate["attitude_rad"] = forecast.attitude_rad.into();
-                    candidate["angular_rate_radps"] = forecast.angular_rate_radps.into();
-                }
-                self.selection.candidates.push(candidate);
-                if pass && forecast.fuel_kg > best_remaining_fuel {
-                    best_remaining_fuel = forecast.fuel_kg;
+                    best_remaining_fuel = fuel;
                     self.selection.chosen_coast_ticks = Some(coast);
                     self.selection.chosen_duration_ticks = Some(duration_s * 120);
                     self.selection.chosen_first_attitude_rad = Some(attitude);
@@ -576,8 +598,178 @@ impl ArrivalLandingController {
                 }
             }
         }
+        if self.recovery_timing && self.burn_start.is_none() {
+            self.selection.recovery_attempted = Some(true);
+            // Explicit finite fallback, bounded by the original clock and work
+            // allowance. Zero curvature is tried before changing reference shape.
+            for shape in [None, Some(0.5), Some(1.0), Some(2.0), Some(4.0)] {
+                for coast in [60, 90, 120, 150, 180, 240, 360] {
+                    for duration_s in 6..90 {
+                        let duration = duration_s * 120;
+                        if o.physics_step + coast + duration + 4 > self.deadline {
+                            continue;
+                        }
+                        if let Some((_, attitude)) =
+                            self.try_candidate(o, remaining_work, coast, duration, shape)?
+                        {
+                            self.selection.chosen_coast_ticks = Some(coast);
+                            self.selection.chosen_duration_ticks = Some(duration);
+                            self.selection.chosen_first_attitude_rad = Some(attitude);
+                            self.selection.chosen_vertical_shape_mps2 = shape;
+                            self.burn_start = Some(o.physics_step + coast);
+                            self.reference_end = Some(o.physics_step + coast + duration);
+                            self.hold_attitude = attitude;
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+        }
         self.selection.no_plan = self.burn_start.is_none();
         Ok(())
+    }
+
+    fn record_candidate(&mut self, mut candidate: serde_json::Value, shape: Option<f64>) {
+        if self.selection.recovery_attempted.is_some() {
+            candidate["search_stage"] = "recovery".into();
+            candidate["vertical_shape_mps2"] = shape.into();
+        }
+        self.selection.candidates.push(candidate);
+    }
+
+    fn make_burn(
+        &self,
+        start: u64,
+        shape: Option<f64>,
+    ) -> Result<PolynomialLandingController, String> {
+        match shape {
+            Some(a) => PolynomialLandingController::new_checked_shaped(
+                &self.scenario,
+                start,
+                self.deadline,
+                a,
+            ),
+            None => PolynomialLandingController::new_checked(&self.scenario, start, self.deadline),
+        }
+        .map_err(|e| format!("{e:?}"))
+    }
+
+    fn try_candidate(
+        &mut self,
+        o: &Observation,
+        remaining_work: u64,
+        coast: u64,
+        duration: u64,
+        shape: Option<f64>,
+    ) -> Result<Option<(f64, f64)>, String> {
+        let start = o.physics_step + coast;
+        let end = start + duration;
+        // Native zero-thrust translation is independent of pointing.
+        let mut entry = self.state_at(o)?;
+        for _ in 0..coast {
+            if self.selection.forecast_steps >= remaining_work {
+                return Err("landing forecast resource limit".into());
+            }
+            entry.set_command(Command {
+                throttle_frac: 0.0,
+                target_attitude_rad: o.attitude_rad,
+            });
+            let contact = entry.step_physics_and_classify_contact(&self.ctx);
+            self.selection.forecast_steps += 1;
+            if contact != ContactClassification::None {
+                break;
+            }
+        }
+        if entry.physics_step != start
+            || entry.contact_diagnostics(&self.ctx).classification != ContactClassification::None
+        {
+            self.record_candidate(serde_json::json!({"coast_ticks":coast,"duration_ticks":duration,"result":"coast_contact"}), shape);
+            return Ok(None);
+        }
+        let projected = entry.build_observation(&self.ctx);
+        let mut burn = self.make_burn(start, shape)?;
+        let request = ManeuverRequestV2 {
+            schema_version: 2,
+            id: "arrival-then-poly-once".into(),
+            goal: ManeuverGoalV2::LandOnMissionTargetAt {
+                target_pad_id: self.ctx.target_pad.id.clone(),
+                reference_end_physics_step: end,
+            },
+        };
+        let admission = burn.submit(&request, &projected)?;
+        self.selection.actuation_checks += burn.feedback().admission_actuation_checks;
+        if admission != AdmissionV2::Accepted {
+            self.record_candidate(serde_json::json!({"coast_ticks":coast,"duration_ticks":duration,"admission":admission}), shape);
+            return Ok(None);
+        }
+        let reference = burn.feedback().accepted.unwrap().reference;
+        let thrust = crate::poly_landing::paired_mean(&reference, &self.ctx, 0);
+        let attitude = thrust.x.atan2(thrust.y);
+        if self.selection.recovery_attempted.is_some() {
+            let delta = ((attitude - o.attitude_rad + std::f64::consts::PI)
+                .rem_euclid(std::f64::consts::TAU)
+                - std::f64::consts::PI)
+                .abs();
+            if delta > coast as f64 / 120.0 * self.ctx.vehicle.max_rotation_rate_radps {
+                self.record_candidate(serde_json::json!({"coast_ticks":coast,"duration_ticks":duration,"result":"preparation_too_short"}), shape);
+                return Ok(None);
+            }
+        }
+        // Repeat the coast with preparation, then reconstruct the exact
+        // adapter at its actual predicted activation observation.
+        let mut forecast = self.state_at(o)?;
+        let mut contact = ContactClassification::None;
+        for _ in 0..coast {
+            if self.selection.forecast_steps >= remaining_work {
+                return Err("landing forecast resource limit".into());
+            }
+            forecast.set_command(Command {
+                throttle_frac: 0.0,
+                target_attitude_rad: attitude,
+            });
+            contact = forecast.step_physics_and_classify_contact(&self.ctx);
+            self.selection.forecast_steps += 1;
+            if contact != ContactClassification::None {
+                break;
+            }
+        }
+        if contact != ContactClassification::None {
+            return Ok(None);
+        }
+        let mut burn = self.make_burn(start, shape)?;
+        if burn.submit(&request, &forecast.build_observation(&self.ctx))? != AdmissionV2::Accepted {
+            return Err("deterministic prepared-coast admission changed".into());
+        }
+        self.selection.actuation_checks += burn.feedback().admission_actuation_checks;
+        while forecast.physics_step < end + 4 && contact == ContactClassification::None {
+            let ManeuverFrameV2::Command(frame) =
+                burn.frame(&forecast.build_observation(&self.ctx))?
+            else {
+                break;
+            };
+            forecast.set_command(frame.command);
+            for _ in 0..2 {
+                if self.selection.forecast_steps >= remaining_work {
+                    return Err("landing forecast resource limit".into());
+                }
+                contact = forecast.step_physics_and_classify_contact(&self.ctx);
+                self.selection.forecast_steps += 1;
+                if contact != ContactClassification::None {
+                    break;
+                }
+            }
+        }
+        let pass = contact == ContactClassification::StableTouchdown { on_target: true };
+        let mut candidate = serde_json::json!({"coast_ticks":coast,"duration_ticks":duration,"contact":contact,"contact_tick":forecast.physics_step,"result":if pass{"predicted_target_landing"}else{"forecast_failed"}});
+        if self.minimum_fuel_timing {
+            candidate["remaining_fuel_kg"] = forecast.fuel_kg.into();
+            candidate["speed_mps"] = forecast.velocity_mps.length().into();
+            candidate["attitude_rad"] = forecast.attitude_rad.into();
+            candidate["angular_rate_radps"] = forecast.angular_rate_radps.into();
+        }
+        self.record_candidate(candidate, shape);
+
+        Ok(pass.then_some((forecast.fuel_kg, attitude)))
     }
 
     pub fn frame(
@@ -620,12 +812,8 @@ impl ArrivalLandingController {
             }
         }
         if self.burn_start == Some(o.physics_step) {
-            let mut landing = PolynomialLandingController::new_checked(
-                &self.scenario,
-                o.physics_step,
-                self.deadline,
-            )
-            .map_err(|e| format!("{e:?}"))?;
+            let mut landing =
+                self.make_burn(o.physics_step, self.selection.chosen_vertical_shape_mps2)?;
             let admission = landing.submit(
                 &ManeuverRequestV2 {
                     schema_version: 2,
