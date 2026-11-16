@@ -21,6 +21,9 @@ class Protocols(unittest.TestCase):
             self.assertTrue(json.loads((target/'packing-receipt.json').read_text())['roundtrip_html_exact'])
             self.assertFalse((target/'data/study.json.gz').exists())
             self.assertFalse((target/'data/compare.html.gz').exists())
+            (source/'navigation.json').unlink()
+            with self.assertRaises(FileNotFoundError):
+                build(source,root/'incomplete')
     def test_numeric_literals_roundtrip(self):
         raw='{"samples":[{"x":-0.0,"y":1e-20,"s":"quoted \\\" }"},{"x":0.0,"y":2.35,"s":"plain"}]}';pool={};self.assertEqual(unpack(pack(raw,pool),pool),raw)
     def test_join_accounts_for_changes_and_unmatched_without_name_matching(self):

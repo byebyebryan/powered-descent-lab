@@ -33,6 +33,15 @@ def bounds(root, published=0):
     assert size+published < a["max_bytes"]
 
 
+def caption_patch(root, ui):
+    before = "Complete procedural transfers → terrain family → terrain stratum → mission. Saved runs remain inside each mission."
+    after = "Input family → descending physical state → saved run. Both travel directions are present within each family."
+    assert (root/"report/report.html").read_text().count(before) == 1
+    path = ui/"assets/flat-tree-caption.json"
+    write(path, {"version": 2, "patches": [{"id": "flat-input-hierarchy", "views": ["study"], "before": before, "after": after}]})
+    return "assets/flat-tree-caption.json"
+
+
 def render(root):
     import pd_coast_native as presentation
     import matplotlib
@@ -118,7 +127,8 @@ def export(root):
     m = read(ui/"asset-manifest.json")
     assert set(assets) == set(m["assets"])
     (ui/"asset-manifest.json").rename(target/"asset-manifest-exported.json")
-    write(ui/"asset-manifest.json", {**m, "assets": assets, "source_archive_available": False})
+    write(ui/"asset-manifest.json", {**m, "assets": assets, "source_archive_available": False,
+                                  "presentation_patch": caption_patch(root, ui)})
     shutil.copyfile(source/"direction-results.svg", ui/"direction-results.svg")
     ep = ui/"evidence.html"
     text = ep.read_text()
@@ -132,25 +142,47 @@ def export(root):
     bounds(root)
 
 
+def refine(root):
+    """Create a display-only edition; all packed scientific views stay exact."""
+    bounds(root)
+    target = root/"delivery"
+    original, ui = target/"ui-local", target/"ui-final"
+    shutil.copytree(original, ui, ignore=shutil.ignore_patterns("asset-manifest.json"))
+    m = read(original/"asset-manifest.json")
+    assert "presentation_patch" not in m
+    write(ui/"asset-manifest.json", {**m, "presentation_patch": caption_patch(root, ui)})
+    checks = []
+    for p in (original/"data").iterdir():
+        assert sha(p) == sha(ui/"data"/p.name)
+        checks.append(p.name)
+    write(target/"refinement.json", {"passed": True, "native_transitions": 0, "unchanged_packed_files": checks,
+        "patch_sha256": sha(ui/"assets/flat-tree-caption.json"), "source_sha256": sha(__file__)})
+
+
 def publish(root):
     bounds(root)
     service = read(root/"services-observed.json")
     assert (Path("/proc")/str(service["pid"])/"stat").read_text().split()[21] == service["start_ticks"]
     assert read(root/"delivery/portable-receipt.json")["passed"]
-    result = subprocess.run(["rtk", "proxy", "codex-plus-report", "--json", "publish", "--source", str(root/"delivery/ui-local"),
+    final = (root/"delivery/ui-final").exists()
+    ui = root/"delivery"/("ui-final" if final else "ui-local")
+    receipt_path = root/"delivery"/("publication-final.json" if final else "publication.json")
+    assert not receipt_path.exists(), "publication receipt is create-only"
+    result = subprocess.run(["rtk", "proxy", "codex-plus-report", "--json", "publish", "--source", str(ui),
         "--title", "Braking study correction · matched directions and no-plan status", "--project", "powered-descent-lab",
         "--entrypoint", "report.html", "--check-delivery"], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr or result.stdout
     receipt = json.loads(result.stdout)
-    write(root/"delivery/publication.json", receipt)
+    write(receipt_path, receipt)
     assert receipt["delivery"]["state"] == "verified" and receipt["server"]["reused"] and receipt["server"]["pid"] == service["pid"]
-    bounds(root, receipt["byte_count"])
+    published = sum(read(p)["byte_count"] for p in (root/"delivery").glob("publication*.json"))
+    bounds(root, published)
     print(json.dumps({k: receipt[k] for k in ("url", "report_id", "byte_count")}))
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=("render", "export", "publish"))
+    p.add_argument("command", choices=("render", "export", "refine", "publish"))
     p.add_argument("root", type=Path)
     args = p.parse_args()
-    {"render": render, "export": export, "publish": publish}[args.command](args.root.resolve())
+    {"render": render, "export": export, "refine": refine, "publish": publish}[args.command](args.root.resolve())

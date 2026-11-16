@@ -45,4 +45,52 @@ changes, cleanup, default promotion or push is included.
 Source and focused software checks precede execution. Final acceptance requires
 all matched traces, proof/inventory/accounting, the maintained developer gate,
 browser review, served bytes and preserved original evidence. Results and the
-corrected report link are recorded below after those checks complete.
+corrected report link are recorded below.
+
+## Verified result
+
+Source fix `d601e53` precedes the new allocation at
+`outputs/braking-direction-fix/20261116T190324Z`. All 48 scheduled direct runs
+have complete captured physical/mission/integrity/replay evidence, Summary
+equality and 96 controller reconstructions. All 24 mirror pairs have exactly
+reflected native samples and commands, equal fuel and equal timing selections.
+
+| Initial distance | Rightward landing | Leftward landing | No-plan / no-burn per direction |
+| --- | ---: | ---: | ---: |
+| 800 m | 4/12 | 4/12 | 8/12 |
+| 1,600 m | 12/12 | 12/12 | 0/12 |
+
+The apparent left/right difference disappears when distance is controlled.
+This fixes the test-set confound; it does not add a recovery controller.
+All sixteen no-plan executions retain zero commanded thrust and their actual
+coast-to-impact failure. The remaining thirty-two activate Poly and verify
+target landing. Neither the search bank nor controller behavior is changed.
+
+[Open the corrected report](http://starship:8787/reports/d4aa49d0be50fdafd01d04496dc01955add8a9b372dcebe9897f9cab6341b359/report.html).
+It uses the maintained single-run tree and all 48 rich detail views. Optional
+execution notes also work in comparison rows; older records without those facts
+remain unchanged. Single-run transport no longer requires study/comparison
+metadata, while navigation and projection remain mandatory. Lossless packing
+reconstructs the rich HTML exactly.
+
+The accepted edition corrects a generic procedural-transfer hierarchy caption
+with a checked display-only patch. All packed scientific files remain identical.
+Two immutable editions total 16,693,510 published bytes; the accepted edition
+contains 8,346,990 bytes in 24 files, each checked against its served bytes.
+The existing 8787 server PID 14569 is reused; no server lifecycle changes occur.
+
+Browser acceptance traverses all six groups and 48 compact rows, verifies
+approximately 125 px collapsed desktop rows, and checks no-plan status in both
+the tree and rich detail. Phone review at 390 px has no page overflow. Native
+plots and saved failure proof load; there are no application warnings/errors.
+Temporary viewport changes are reset and owned review tabs are closed.
+
+The maintained developer gate passes all nineteen checks, including 133
+JavaScript tests. Seven focused braking checks, three packing checks and the
+native execution-status regression pass. External 44-case parity is not selected.
+Independent audits verify 192 protected earlier capture/input files, the old
+closure and learning-stop hashes, all pre-existing foreign work and complete
+new accounting. Campaign work is 19,854,392 charged steps, under the declared
+60-million-step, 48-capture and 768 MiB output/publication bounds. No RL updates
+or new learning/confirmation allocation occur. Changes are committed locally;
+push, cleanup, fallback-control changes and default promotion are outside this fix.
