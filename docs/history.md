@@ -201,3 +201,12 @@ The [braking-goal plan](braking_goal_plan.md) and
 [completed execution](braking_goal_execution.md) compare short arrival goals
 with direct Poly landing on 24 descending originals. Hindsight adds no landing
 and only 0.395% mean fuel opportunity; the declared gate closes learning.
+
+
+## November 16–17: Poly timing quality and horizontal braking
+
+The [bounded results](poly_braking_shape_results.md) verify the saved 48-second
+burn in both directions, preserve all 44 retained landings and separate timing
+gains from a failed horizontal-bias learning opportunity. No training or default
+promotion follows. The [prospective plan](poly_braking_shape_plan.md), source
+epochs, full captures and maintained HTML comparison remain retained.

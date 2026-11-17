@@ -56,3 +56,15 @@ edition without changing retained input/proof bindings.
 Pair preparation/duration facts fall back to saved policy decisions when those
 quantities are absent from the selected study metrics; missing values remain
 unavailable. Earlier report editions and capture bytes remain unchanged.
+
+The separate [horizontal-braking study](../../docs/poly_braking_shape_results.md)
+is complete: better recovery timing saves fuel, but its tested bias menu fails
+the prospective learning-value gate. `braking_shape.py
+prepare|witness|pilot|matrix|ablation|audit ROOT [NATIVE_LIBRARY]` requires a new
+create-only allocation, declaration and frozen runtime/harness. Its completed
+allocation is closed; these commands do not restart it. Execution enforces the
+witness → pilot → matrix → fixed-time ablation order and charges retained work.
+`braking_shape_report.py render|finish|export|refine ROOT` is saved-data-only;
+use the isolated presentation environment with matplotlib and the explicitly
+bound presentation library. `finish` completes already-rendered rich pages
+without repeating rendering or physics; `refine` preserves scientific packs.

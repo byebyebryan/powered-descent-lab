@@ -526,3 +526,12 @@ is append-only checkpoint history; [early design](early_design.md) is explorator
 - A cleanup check can preserve an accepted capture without making that capture
   evidence from the newer source. Per-tick host integration and arbitrary-terrain
   reliability are not established by the current lab checkpoint.
+
+
+## Poly recovery timing and horizontal braking
+
+The [completed bounded study](poly_braking_shape_results.md) verifies a shorter
+landing burn and improves timing on three recovered original conditions. All
+44 retained directional landings remain; the tested horizontal-bias menu adds
+no value and its prospective learning gate fails. The result links the full
+HTML comparison and preserves the [frozen protocol](poly_braking_shape_plan.md).
