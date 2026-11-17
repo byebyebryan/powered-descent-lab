@@ -7,7 +7,9 @@ mod landing;
 mod poly_landing;
 mod timed;
 
-pub use arrival_landing::{ArrivalLandingController, ArrivalLandingProgram, LandingSearchFeedback};
+pub use arrival_landing::{
+    ArrivalLandingController, ArrivalLandingProgram, LandingCandidateV3, LandingSearchFeedback,
+};
 pub use coast_landing::CoastLandingController;
 pub use contract::*;
 pub use landing::TerminalLandingController;

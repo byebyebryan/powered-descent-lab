@@ -119,6 +119,8 @@ impl BodyAwareTerminalReferenceV1 {
             initial_vertical_acceleration_mps2: self.initial_vertical_acceleration_mps2,
             vertical_acceleration_delta_mps2: self.vertical_acceleration_delta_mps2,
             vertical_shape_coefficients_mps2: None,
+            horizontal_braking_coefficients_mps2: None,
+            horizontal_braking_bias_beta: None,
         }
     }
 

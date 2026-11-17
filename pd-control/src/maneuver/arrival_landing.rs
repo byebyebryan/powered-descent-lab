@@ -10,11 +10,58 @@ use pd_core::{
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
+const RESIDUAL_TICKS: u64 = 4;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ArrivalLandingProgram {
     pub arrival: Option<ArrivalRequest>,
     pub land: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LandingCandidateV3 {
+    pub coast_ticks: u64,
+    pub duration_ticks: u64,
+    pub vertical_shape_mps2: Option<f64>,
+    pub horizontal_braking_bias: f64,
+}
+
+impl LandingCandidateV3 {
+    fn validate(&self, horizon: u64) -> Result<(), String> {
+        if !self.coast_ticks.is_multiple_of(2)
+            || self.duration_ticks == 0
+            || !self.duration_ticks.is_multiple_of(2)
+            || self
+                .coast_ticks
+                .checked_add(self.duration_ticks)
+                .and_then(|ticks| ticks.checked_add(RESIDUAL_TICKS))
+                .is_none_or(|ticks| ticks > horizon)
+        {
+            return Err(
+                "candidate clocks must be complete even ticks within the original horizon".into(),
+            );
+        }
+        if self
+            .vertical_shape_mps2
+            .is_some_and(|shape| !shape.is_finite() || shape <= 0.0 || shape > 4.0)
+        {
+            return Err("candidate vertical shape must be finite and in (0, 4]".into());
+        }
+        if !self.horizontal_braking_bias.is_finite()
+            || !(0.0..=2.0).contains(&self.horizontal_braking_bias)
+        {
+            return Err("candidate horizontal braking bias must be finite and in [0, 2]".into());
+        }
+        if self.vertical_shape_mps2.is_some() && self.duration_ticks < 4 {
+            return Err("shaped candidate duration must contain at least four ticks".into());
+        }
+        if self.horizontal_braking_bias > 0.0 && self.duration_ticks < 4 {
+            return Err("biased candidate duration must contain at least four ticks".into());
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -263,6 +310,305 @@ mod tests {
     }
 
     #[test]
+    fn explicit_candidates_validate_bounds_and_budget_failure_has_no_partial_choice() {
+        let s = shallow_entry(1.0);
+        let ctx = RunContext::from_scenario(&s).unwrap();
+        let o = SimulationState::new(&ctx).unwrap().build_observation(&ctx);
+        let program = ArrivalLandingProgram {
+            arrival: None,
+            land: true,
+        };
+        let candidate = LandingCandidateV3 {
+            coast_ticks: 90,
+            duration_ticks: 5_760,
+            vertical_shape_mps2: None,
+            horizontal_braking_bias: 0.0,
+        };
+        assert!(
+            serde_json::from_str::<LandingCandidateV3>(
+                r#"{"coast_ticks":0,"duration_ticks":2,"vertical_shape_mps2":null,"horizontal_braking_bias":0,"extra":1}"#
+            )
+            .is_err()
+        );
+        let mut empty = ArrivalLandingController::new(&s, program.clone()).unwrap();
+        assert!(empty.use_explicit_candidates(Vec::new()).is_err());
+        for invalid in [
+            LandingCandidateV3 {
+                coast_ticks: 91,
+                ..candidate.clone()
+            },
+            LandingCandidateV3 {
+                duration_ticks: 5_759,
+                ..candidate.clone()
+            },
+            LandingCandidateV3 {
+                coast_ticks: 10_798,
+                ..candidate.clone()
+            },
+            LandingCandidateV3 {
+                horizontal_braking_bias: f64::NAN,
+                ..candidate.clone()
+            },
+            LandingCandidateV3 {
+                vertical_shape_mps2: Some(f64::INFINITY),
+                ..candidate.clone()
+            },
+            LandingCandidateV3 {
+                horizontal_braking_bias: 2.01,
+                ..candidate.clone()
+            },
+        ] {
+            let mut c = ArrivalLandingController::new(&s, program.clone()).unwrap();
+            assert!(c.use_explicit_candidates(vec![invalid]).is_err());
+        }
+        let mut too_many = ArrivalLandingController::new(&s, program.clone()).unwrap();
+        assert!(
+            too_many
+                .use_explicit_candidates(vec![candidate.clone(); 513])
+                .is_err()
+        );
+        let mut legacy_first = ArrivalLandingController::new(&s, program.clone()).unwrap();
+        legacy_first.use_minimum_fuel_timing().unwrap();
+        assert!(
+            legacy_first
+                .use_explicit_candidates(vec![candidate.clone()])
+                .is_err()
+        );
+        let mut c = ArrivalLandingController::new(&s, program).unwrap();
+        c.use_explicit_candidates(vec![candidate]).unwrap();
+        assert!(c.frame(&o, 0).unwrap_err().contains("resource limit"));
+        assert_eq!(c.landing_search().explicit_selection_complete, Some(false));
+        assert_eq!(
+            c.landing_search().explicit_candidate_grid_enumerated,
+            Some(false)
+        );
+        assert!(c.landing_search().chosen_candidate_index.is_none());
+        assert!(c.landing_search().chosen_coast_ticks.is_none());
+        assert!(c.frame(&o, 10_000_000).unwrap_err().contains("closed"));
+    }
+
+    #[test]
+    fn explicit_recovery_keeps_a_successful_original_timing_flight_unchanged() {
+        let mut s: ScenarioSpec = serde_json::from_str(include_str!(
+            "../../../fixtures/scenarios/flat_terminal_descent.json"
+        ))
+        .unwrap();
+        s.initial_state.position_m = pd_core::Vec2::new(0.0, 800.0);
+        s.initial_state.velocity_mps = pd_core::Vec2::new(0.0, -30.0);
+        s.sim.max_time_s = 90.0;
+        let ctx = RunContext::from_scenario(&s).unwrap();
+        let mut original_live = SimulationState::new(&ctx).unwrap();
+        let mut explicit_live = SimulationState::new(&ctx).unwrap();
+        let original_o = original_live.build_observation(&ctx);
+        let explicit_o = explicit_live.build_observation(&ctx);
+        let program = ArrivalLandingProgram {
+            arrival: None,
+            land: true,
+        };
+        let mut original = ArrivalLandingController::new(&s, program.clone()).unwrap();
+        original.use_recovery_timing().unwrap();
+        let mut explicit = ArrivalLandingController::new(&s, program).unwrap();
+        let supplied = LandingCandidateV3 {
+            coast_ticks: 90,
+            duration_ticks: 5_760,
+            vertical_shape_mps2: None,
+            horizontal_braking_bias: 0.0,
+        };
+        explicit
+            .use_explicit_recovery_candidates(vec![supplied.clone()])
+            .unwrap();
+        let mut original_frame = original.frame(&original_o, 10_000_000).unwrap();
+        let mut explicit_frame = explicit.frame(&explicit_o, 10_000_000).unwrap();
+        assert_eq!(original_frame, explicit_frame);
+        assert_eq!(
+            original.landing_search().chosen_coast_ticks,
+            explicit.landing_search().chosen_coast_ticks
+        );
+        assert_eq!(
+            original.landing_search().chosen_duration_ticks,
+            explicit.landing_search().chosen_duration_ticks
+        );
+        assert_eq!(
+            explicit.landing_search().explicit_selection_complete,
+            Some(true)
+        );
+        assert_eq!(
+            explicit.landing_search().explicit_candidate_grid_enumerated,
+            Some(false)
+        );
+        assert_eq!(
+            explicit.landing_search().explicit_candidate_grid,
+            Some(vec![supplied])
+        );
+        assert_eq!(
+            original.landing_search().candidates,
+            explicit.landing_search().candidates
+        );
+        assert_eq!(
+            original.landing_search().forecast_steps,
+            explicit.landing_search().forecast_steps
+        );
+        loop {
+            assert_eq!(original_frame, explicit_frame);
+            original_live.set_command(original_frame.command);
+            explicit_live.set_command(explicit_frame.command);
+            let mut landed = false;
+            for _ in 0..2 {
+                let original_contact = original_live.step_physics_and_classify_contact(&ctx);
+                let explicit_contact = explicit_live.step_physics_and_classify_contact(&ctx);
+                assert_eq!(original_contact, explicit_contact);
+                assert_eq!(
+                    original_live.build_observation(&ctx),
+                    explicit_live.build_observation(&ctx)
+                );
+                if original_contact != ContactClassification::None {
+                    assert_eq!(
+                        original_contact,
+                        ContactClassification::StableTouchdown { on_target: true }
+                    );
+                    landed = true;
+                    break;
+                }
+            }
+            if landed {
+                break;
+            }
+            let original_o = original_live.build_observation(&ctx);
+            let explicit_o = explicit_live.build_observation(&ctx);
+            original_frame = original.frame(&original_o, 10_000_000).unwrap();
+            explicit_frame = explicit.frame(&explicit_o, 10_000_000).unwrap();
+        }
+    }
+
+    #[test]
+    fn explicit_fuel_grid_enumerates_in_order_and_executes_the_selected_shaped_burn() {
+        let s = shallow_entry(1.0);
+        let ctx = RunContext::from_scenario(&s).unwrap();
+        let mut legacy_recovery = ArrivalLandingController::new(
+            &s,
+            ArrivalLandingProgram {
+                arrival: None,
+                land: true,
+            },
+        )
+        .unwrap();
+        legacy_recovery.use_recovery_timing().unwrap();
+        legacy_recovery
+            .frame(
+                &SimulationState::new(&ctx).unwrap().build_observation(&ctx),
+                10_000_000,
+            )
+            .unwrap();
+        assert_eq!(
+            legacy_recovery.landing_search().chosen_vertical_shape_mps2,
+            Some(0.5)
+        );
+        let coast = legacy_recovery.landing_search().chosen_coast_ticks.unwrap();
+        let duration = legacy_recovery
+            .landing_search()
+            .chosen_duration_ticks
+            .unwrap();
+        let candidates = vec![
+            LandingCandidateV3 {
+                coast_ticks: coast,
+                duration_ticks: duration,
+                vertical_shape_mps2: Some(0.5),
+                horizontal_braking_bias: 0.001,
+            },
+            LandingCandidateV3 {
+                coast_ticks: coast,
+                duration_ticks: duration,
+                vertical_shape_mps2: Some(0.5),
+                horizontal_braking_bias: 0.002,
+            },
+        ];
+        let mut live = SimulationState::new(&ctx).unwrap();
+        let original = live.build_observation(&ctx);
+        let mut c = ArrivalLandingController::new(
+            &s,
+            ArrivalLandingProgram {
+                arrival: None,
+                land: true,
+            },
+        )
+        .unwrap();
+        c.use_explicit_candidates(candidates.clone()).unwrap();
+        let mut frame = c.frame(&original, 10_000_000).unwrap();
+        assert_eq!(live.build_observation(&ctx), original);
+        let feedback = c.landing_search();
+        assert_eq!(feedback.explicit_selection_complete, Some(true));
+        assert_eq!(feedback.explicit_candidate_grid_enumerated, Some(true));
+        assert_eq!(feedback.explicit_candidate_grid, Some(candidates.clone()));
+        assert_eq!(feedback.candidates.len(), candidates.len());
+        for (index, candidate) in feedback.candidates.iter().enumerate() {
+            assert_eq!(candidate["candidate_index"].as_u64(), Some(index as u64));
+            assert_eq!(
+                candidate["horizontal_braking_bias"].as_f64(),
+                Some(candidates[index].horizontal_braking_bias)
+            );
+            assert_eq!(candidate["vertical_shape_mps2"].as_f64(), Some(0.5));
+        }
+        let expected = feedback
+            .candidates
+            .iter()
+            .enumerate()
+            .filter(|(_, candidate)| candidate["result"] == "predicted_target_landing")
+            .max_by(|(a_index, a), (b_index, b)| {
+                a["remaining_fuel_kg"]
+                    .as_f64()
+                    .unwrap()
+                    .total_cmp(&b["remaining_fuel_kg"].as_f64().unwrap())
+                    .then_with(|| b_index.cmp(a_index))
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "no explicit candidate landed: {}",
+                    serde_json::to_string(&feedback.candidates).unwrap()
+                )
+            });
+        let chosen_index = expected.0;
+        assert_eq!(feedback.chosen_candidate_index, Some(chosen_index));
+        assert_eq!(
+            feedback.chosen_horizontal_braking_bias,
+            Some(candidates[chosen_index].horizontal_braking_bias)
+        );
+        assert_eq!(feedback.chosen_vertical_shape_mps2, Some(0.5));
+        let expected_tick = expected.1["contact_tick"].as_u64().unwrap();
+        let expected_fuel = expected.1["remaining_fuel_kg"].as_f64().unwrap();
+        let expected_bias = candidates[chosen_index].horizontal_braking_bias;
+        loop {
+            live.set_command(frame.command);
+            let mut contact = ContactClassification::None;
+            for _ in 0..2 {
+                contact = live.step_physics_and_classify_contact(&ctx);
+                if contact != ContactClassification::None {
+                    break;
+                }
+            }
+            if contact != ContactClassification::None {
+                assert_eq!(
+                    contact,
+                    ContactClassification::StableTouchdown { on_target: true }
+                );
+                assert_eq!(live.physics_step, expected_tick);
+                assert_eq!(live.fuel_kg, expected_fuel);
+                assert!(expected_bias > 0.0);
+                assert_eq!(
+                    c.feedback()
+                        .unwrap()
+                        .accepted
+                        .unwrap()
+                        .reference
+                        .horizontal_braking_bias_beta,
+                    Some(expected_bias)
+                );
+                break;
+            }
+            frame = c.frame(&live.build_observation(&ctx), 10_000_000).unwrap();
+        }
+    }
+
+    #[test]
     fn incomplete_timing_enumeration_fails_instead_of_returning_a_partial_optimum() {
         let s: ScenarioSpec = serde_json::from_str(include_str!(
             "../../../fixtures/scenarios/flat_terminal_descent.json"
@@ -409,6 +755,16 @@ pub struct LandingSearchFeedback {
     pub recovery_attempted: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen_vertical_shape_mps2: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explicit_candidate_grid: Option<Vec<LandingCandidateV3>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explicit_selection_complete: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explicit_candidate_grid_enumerated: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_horizontal_braking_bias: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_candidate_index: Option<usize>,
 }
 
 pub struct ArrivalLandingController {
@@ -428,6 +784,8 @@ pub struct ArrivalLandingController {
     minimum_fuel_timing: bool,
     extended_timing_bank: bool,
     recovery_timing: bool,
+    explicit_candidates: Option<Vec<LandingCandidateV3>>,
+    explicit_recovery: bool,
     measure_timing: bool,
     selection_wall_ns: Option<u64>,
 }
@@ -460,6 +818,8 @@ impl ArrivalLandingController {
             minimum_fuel_timing: false,
             extended_timing_bank: false,
             recovery_timing: false,
+            explicit_candidates: None,
+            explicit_recovery: false,
             measure_timing: false,
             selection_wall_ns: None,
         })
@@ -483,7 +843,11 @@ impl ArrivalLandingController {
     /// only selection; the arrival kernel, preparation and Poly burn are shared.
     /// A resource limit is an error, never a partially searched fuel optimum.
     pub fn use_minimum_fuel_timing(&mut self) -> Result<(), String> {
-        if self.next_tick != 0 || self.selection.selection_observation.is_some() || self.closed {
+        if self.next_tick != 0
+            || self.selection.selection_observation.is_some()
+            || self.closed
+            || self.explicit_candidates.is_some()
+        {
             return Err("timing selection must be configured before execution".into());
         }
         self.minimum_fuel_timing = true;
@@ -504,6 +868,57 @@ impl ArrivalLandingController {
         self.use_extended_minimum_fuel_timing()?;
         self.recovery_timing = true;
         Ok(())
+    }
+
+    fn configure_explicit_candidates(
+        &mut self,
+        candidates: Vec<LandingCandidateV3>,
+        recovery: bool,
+    ) -> Result<(), String> {
+        if self.next_tick != 0
+            || self.selection.selection_observation.is_some()
+            || self.closed
+            || self.minimum_fuel_timing
+            || self.extended_timing_bank
+            || self.recovery_timing
+            || self.explicit_candidates.is_some()
+        {
+            return Err("explicit candidate selection must be the only timing selector and configured before execution".into());
+        }
+        if !self.program.land {
+            return Err("explicit landing candidates require a landing program".into());
+        }
+        if candidates.is_empty() || candidates.len() > 512 {
+            return Err("explicit candidate grid must contain 1 to 512 candidates".into());
+        }
+        for candidate in &candidates {
+            candidate.validate(self.deadline)?;
+        }
+        self.explicit_candidates = Some(candidates);
+        self.explicit_recovery = recovery;
+        if recovery {
+            self.minimum_fuel_timing = true;
+            self.extended_timing_bank = true;
+        }
+        Ok(())
+    }
+
+    /// Enumerate only the exact caller-supplied finite bank and choose the
+    /// verified native forecast with greatest remaining fuel.
+    pub fn use_explicit_candidates(
+        &mut self,
+        candidates: Vec<LandingCandidateV3>,
+    ) -> Result<(), String> {
+        self.configure_explicit_candidates(candidates, false)
+    }
+
+    /// Preserve the unchanged complete 132-candidate timing selector when it
+    /// succeeds, then fuel-rank the supplied explicit bank only on no-plan.
+    pub fn use_explicit_recovery_candidates(
+        &mut self,
+        candidates: Vec<LandingCandidateV3>,
+    ) -> Result<(), String> {
+        self.configure_explicit_candidates(candidates, true)
     }
 
     /// Measurements are a side channel, never serialized decision feedback.
@@ -550,6 +965,35 @@ impl ArrivalLandingController {
     }
 
     fn select(&mut self, o: &Observation, remaining_work: u64) -> Result<(), String> {
+        if let Some(candidates) = self.explicit_candidates.clone() {
+            self.selection.selector = if self.explicit_recovery {
+                "poly_native_explicit_recovery_grid_v3"
+            } else {
+                "poly_native_explicit_candidate_grid_v3"
+            }
+            .into();
+            self.selection.selection_observation = Some(o.clone());
+            self.selection.explicit_candidate_grid = Some(candidates.clone());
+            self.selection.explicit_selection_complete = Some(false);
+            self.selection.explicit_candidate_grid_enumerated = Some(false);
+
+            if self.explicit_recovery {
+                self.select_unchanged_extended_bank(o, remaining_work)?;
+                if self.burn_start.is_some() {
+                    self.selection.explicit_selection_complete = Some(true);
+                    self.selection.no_plan = false;
+                    self.selection.chosen_horizontal_braking_bias = Some(0.0);
+                    return Ok(());
+                }
+                self.selection.recovery_attempted = Some(true);
+            }
+
+            self.select_explicit_grid(o, remaining_work, &candidates)?;
+            self.selection.explicit_candidate_grid_enumerated = Some(true);
+            self.selection.explicit_selection_complete = Some(true);
+            self.selection.no_plan = self.burn_start.is_none();
+            return Ok(());
+        }
         self.selection.selector = if self.recovery_timing {
             "poly_native_extended_grid_with_recovery_v2"
         } else if self.extended_timing_bank {
@@ -629,6 +1073,105 @@ impl ArrivalLandingController {
         Ok(())
     }
 
+    fn select_unchanged_extended_bank(
+        &mut self,
+        o: &Observation,
+        remaining_work: u64,
+    ) -> Result<(), String> {
+        let coast_times: &[f64] = &[0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
+        let burn_times: &[u64] = &[6, 8, 10, 12, 14, 16, 18, 20, 24, 30, 36];
+        let mut best: Option<(f64, u64, u64, f64)> = None;
+        for &coast_s in coast_times {
+            let coast = (coast_s * 120.0) as u64;
+            for &duration_s in burn_times {
+                let start = o.physics_step + coast;
+                let duration = duration_s * 120;
+                let end = start + duration;
+                if end + RESIDUAL_TICKS > self.deadline {
+                    continue;
+                }
+                if let Some((fuel, attitude)) =
+                    self.try_candidate(o, remaining_work, coast, duration, None)?
+                    && best
+                        .as_ref()
+                        .is_none_or(|(best_fuel, ..)| fuel > *best_fuel)
+                {
+                    best = Some((fuel, coast, duration, attitude));
+                }
+            }
+        }
+        if let Some((_, coast, duration, attitude)) = best {
+            let start = o.physics_step + coast;
+            self.selection.chosen_coast_ticks = Some(coast);
+            self.selection.chosen_duration_ticks = Some(duration);
+            self.selection.chosen_first_attitude_rad = Some(attitude);
+            self.burn_start = Some(start);
+            self.reference_end = Some(start + duration);
+            self.hold_attitude = attitude;
+        }
+        Ok(())
+    }
+
+    fn select_explicit_grid(
+        &mut self,
+        o: &Observation,
+        remaining_work: u64,
+        candidates: &[LandingCandidateV3],
+    ) -> Result<(), String> {
+        let mut best: Option<(f64, usize, f64)> = None;
+        for (index, candidate) in candidates.iter().enumerate() {
+            let Some(start) = o.physics_step.checked_add(candidate.coast_ticks) else {
+                self.record_explicit_candidate(
+                    index,
+                    candidate,
+                    serde_json::json!({"result":"outside_original_horizon"}),
+                );
+                continue;
+            };
+            let Some(end) = start.checked_add(candidate.duration_ticks) else {
+                self.record_explicit_candidate(
+                    index,
+                    candidate,
+                    serde_json::json!({"result":"outside_original_horizon"}),
+                );
+                continue;
+            };
+            if end
+                .checked_add(RESIDUAL_TICKS)
+                .is_none_or(|tick| tick > self.deadline)
+            {
+                self.record_explicit_candidate(
+                    index,
+                    candidate,
+                    serde_json::json!({"result":"outside_original_horizon"}),
+                );
+                continue;
+            }
+            if let Some((fuel, attitude)) =
+                self.try_candidate_with_bias(o, remaining_work, candidate, Some(index))?
+                && best
+                    .as_ref()
+                    .is_none_or(|(best_fuel, ..)| fuel > *best_fuel)
+            {
+                best = Some((fuel, index, attitude));
+            }
+        }
+        if let Some((_, index, attitude)) = best {
+            let candidate = &candidates[index];
+            let start = o.physics_step + candidate.coast_ticks;
+            self.selection.chosen_coast_ticks = Some(candidate.coast_ticks);
+            self.selection.chosen_duration_ticks = Some(candidate.duration_ticks);
+            self.selection.chosen_first_attitude_rad = Some(attitude);
+            self.selection.chosen_vertical_shape_mps2 = candidate.vertical_shape_mps2;
+            self.selection.chosen_horizontal_braking_bias = Some(candidate.horizontal_braking_bias);
+            self.selection.chosen_candidate_index = Some(index);
+            self.burn_start = Some(start);
+            self.reference_end = Some(start + candidate.duration_ticks);
+            self.hold_attitude = attitude;
+        }
+        Ok(())
+    }
+
     fn record_candidate(&mut self, mut candidate: serde_json::Value, shape: Option<f64>) {
         if self.selection.recovery_attempted.is_some() {
             candidate["search_stage"] = "recovery".into();
@@ -637,20 +1180,58 @@ impl ArrivalLandingController {
         self.selection.candidates.push(candidate);
     }
 
+    fn record_explicit_candidate(
+        &mut self,
+        index: usize,
+        declared: &LandingCandidateV3,
+        mut result: serde_json::Value,
+    ) {
+        result["candidate_index"] = index.into();
+        result["vertical_shape_mps2"] = serde_json::json!(declared.vertical_shape_mps2);
+        result["horizontal_braking_bias"] = declared.horizontal_braking_bias.into();
+        result["search_stage"] = if self.explicit_recovery {
+            "explicit_fallback"
+        } else {
+            "explicit_candidate_grid"
+        }
+        .into();
+        result["coast_ticks"] = declared.coast_ticks.into();
+        result["duration_ticks"] = declared.duration_ticks.into();
+        self.selection.candidates.push(result);
+    }
+
+    fn record_candidate_result(
+        &mut self,
+        index: Option<usize>,
+        shape: Option<f64>,
+        candidate: serde_json::Value,
+    ) {
+        if let Some(index) = index {
+            let declared = self
+                .explicit_candidates
+                .as_ref()
+                .and_then(|candidates| candidates.get(index))
+                .cloned()
+                .expect("explicit result must refer to a declared candidate");
+            self.record_explicit_candidate(index, &declared, candidate);
+        } else {
+            self.record_candidate(candidate, shape);
+        }
+    }
+
     fn make_burn(
         &self,
         start: u64,
         shape: Option<f64>,
+        horizontal_braking_bias: f64,
     ) -> Result<PolynomialLandingController, String> {
-        match shape {
-            Some(a) => PolynomialLandingController::new_checked_shaped(
-                &self.scenario,
-                start,
-                self.deadline,
-                a,
-            ),
-            None => PolynomialLandingController::new_checked(&self.scenario, start, self.deadline),
-        }
+        PolynomialLandingController::new_checked_horizontal_braking_bias(
+            &self.scenario,
+            start,
+            self.deadline,
+            shape,
+            horizontal_braking_bias,
+        )
         .map_err(|e| format!("{e:?}"))
     }
 
@@ -662,6 +1243,26 @@ impl ArrivalLandingController {
         duration: u64,
         shape: Option<f64>,
     ) -> Result<Option<(f64, f64)>, String> {
+        let candidate = LandingCandidateV3 {
+            coast_ticks: coast,
+            duration_ticks: duration,
+            vertical_shape_mps2: shape,
+            horizontal_braking_bias: 0.0,
+        };
+        self.try_candidate_with_bias(o, remaining_work, &candidate, None)
+    }
+
+    fn try_candidate_with_bias(
+        &mut self,
+        o: &Observation,
+        remaining_work: u64,
+        candidate: &LandingCandidateV3,
+        candidate_index: Option<usize>,
+    ) -> Result<Option<(f64, f64)>, String> {
+        let coast = candidate.coast_ticks;
+        let duration = candidate.duration_ticks;
+        let shape = candidate.vertical_shape_mps2;
+        let horizontal_braking_bias = candidate.horizontal_braking_bias;
         let start = o.physics_step + coast;
         let end = start + duration;
         // Native zero-thrust translation is independent of pointing.
@@ -683,11 +1284,15 @@ impl ArrivalLandingController {
         if entry.physics_step != start
             || entry.contact_diagnostics(&self.ctx).classification != ContactClassification::None
         {
-            self.record_candidate(serde_json::json!({"coast_ticks":coast,"duration_ticks":duration,"result":"coast_contact"}), shape);
+            self.record_candidate_result(
+                candidate_index,
+                shape,
+                serde_json::json!({"coast_ticks":coast,"duration_ticks":duration,"result":"coast_contact"}),
+            );
             return Ok(None);
         }
         let projected = entry.build_observation(&self.ctx);
-        let mut burn = self.make_burn(start, shape)?;
+        let mut burn = self.make_burn(start, shape, horizontal_braking_bias)?;
         let request = ManeuverRequestV2 {
             schema_version: 2,
             id: "arrival-then-poly-once".into(),
@@ -699,19 +1304,27 @@ impl ArrivalLandingController {
         let admission = burn.submit(&request, &projected)?;
         self.selection.actuation_checks += burn.feedback().admission_actuation_checks;
         if admission != AdmissionV2::Accepted {
-            self.record_candidate(serde_json::json!({"coast_ticks":coast,"duration_ticks":duration,"admission":admission}), shape);
+            self.record_candidate_result(
+                candidate_index,
+                shape,
+                serde_json::json!({"coast_ticks":coast,"duration_ticks":duration,"admission":admission}),
+            );
             return Ok(None);
         }
         let reference = burn.feedback().accepted.unwrap().reference;
         let thrust = crate::poly_landing::paired_mean(&reference, &self.ctx, 0);
         let attitude = thrust.x.atan2(thrust.y);
-        if self.selection.recovery_attempted.is_some() {
+        if candidate_index.is_some() || self.selection.recovery_attempted.is_some() {
             let delta = ((attitude - o.attitude_rad + std::f64::consts::PI)
                 .rem_euclid(std::f64::consts::TAU)
                 - std::f64::consts::PI)
                 .abs();
             if delta > coast as f64 / 120.0 * self.ctx.vehicle.max_rotation_rate_radps {
-                self.record_candidate(serde_json::json!({"coast_ticks":coast,"duration_ticks":duration,"result":"preparation_too_short"}), shape);
+                self.record_candidate_result(
+                    candidate_index,
+                    shape,
+                    serde_json::json!({"coast_ticks":coast,"duration_ticks":duration,"result":"preparation_too_short"}),
+                );
                 return Ok(None);
             }
         }
@@ -734,9 +1347,16 @@ impl ArrivalLandingController {
             }
         }
         if contact != ContactClassification::None {
+            if candidate_index.is_some() {
+                self.record_candidate_result(
+                    candidate_index,
+                    shape,
+                    serde_json::json!({"result":"prepared_coast_contact","contact":contact}),
+                );
+            }
             return Ok(None);
         }
-        let mut burn = self.make_burn(start, shape)?;
+        let mut burn = self.make_burn(start, shape, horizontal_braking_bias)?;
         if burn.submit(&request, &forecast.build_observation(&self.ctx))? != AdmissionV2::Accepted {
             return Err("deterministic prepared-coast admission changed".into());
         }
@@ -761,13 +1381,13 @@ impl ArrivalLandingController {
         }
         let pass = contact == ContactClassification::StableTouchdown { on_target: true };
         let mut candidate = serde_json::json!({"coast_ticks":coast,"duration_ticks":duration,"contact":contact,"contact_tick":forecast.physics_step,"result":if pass{"predicted_target_landing"}else{"forecast_failed"}});
-        if self.minimum_fuel_timing {
+        if self.minimum_fuel_timing || candidate_index.is_some() {
             candidate["remaining_fuel_kg"] = forecast.fuel_kg.into();
             candidate["speed_mps"] = forecast.velocity_mps.length().into();
             candidate["attitude_rad"] = forecast.attitude_rad.into();
             candidate["angular_rate_radps"] = forecast.angular_rate_radps.into();
         }
-        self.record_candidate(candidate, shape);
+        self.record_candidate_result(candidate_index, shape, candidate);
 
         Ok(pass.then_some((forecast.fuel_kg, attitude)))
     }
@@ -805,15 +1425,18 @@ impl ArrivalLandingController {
             let result = self.select(o, remaining_forecast_work);
             self.selection_wall_ns = started.map(|t| t.elapsed().as_nanos() as u64);
             if let Err(error) = result {
-                if self.minimum_fuel_timing {
+                if self.minimum_fuel_timing || self.explicit_candidates.is_some() {
                     self.closed = true;
                 }
                 return Err(error);
             }
         }
         if self.burn_start == Some(o.physics_step) {
-            let mut landing =
-                self.make_burn(o.physics_step, self.selection.chosen_vertical_shape_mps2)?;
+            let mut landing = self.make_burn(
+                o.physics_step,
+                self.selection.chosen_vertical_shape_mps2,
+                self.selection.chosen_horizontal_braking_bias.unwrap_or(0.0),
+            )?;
             let admission = landing.submit(
                 &ManeuverRequestV2 {
                     schema_version: 2,

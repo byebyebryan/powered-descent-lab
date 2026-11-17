@@ -3,7 +3,10 @@ use pd_core::{Command, EvaluationGoal, Observation, RunContext, ScenarioSpec, Ve
 use super::*;
 use crate::{
     ControllerFrame,
-    poly_landing::{LandingKinematicsV1, build_reference, paired_mean, paired_throttle},
+    poly_landing::{
+        LandingKinematicsV1, build_horizontal_braking_reference, build_reference, paired_mean,
+        paired_throttle,
+    },
 };
 
 pub const POLY_LANDING_BACKEND: &str = "polynomial_landing_v1";
@@ -20,6 +23,7 @@ pub struct PolynomialLandingController {
     deadline: u64,
     checked_admission: bool,
     vertical_shape_mps2: Option<f64>,
+    horizontal_braking_bias_beta: Option<f64>,
     feedback: ManeuverFeedbackV2,
 }
 
@@ -73,6 +77,7 @@ impl PolynomialLandingController {
             deadline: absolute_deadline_physics_step,
             checked_admission: false,
             vertical_shape_mps2: None,
+            horizontal_braking_bias_beta: None,
             feedback: ManeuverFeedbackV2 {
                 schema_version: 2,
                 accepted: None,
@@ -121,6 +126,62 @@ impl PolynomialLandingController {
         )?;
         c.vertical_shape_mps2 = Some(vertical_shape_mps2);
         Ok(c)
+    }
+
+    /// Checked Poly construction with an exact-discrete horizontal braking
+    /// perturbation. A zero bias delegates to the established constructors and
+    /// keeps their descriptor, reference arithmetic, and command mapping.
+    pub fn new_checked_horizontal_braking_bias(
+        scenario: &ScenarioSpec,
+        first_command_physics_step: u64,
+        absolute_deadline_physics_step: u64,
+        vertical_shape_mps2: Option<f64>,
+        horizontal_braking_bias_beta: f64,
+    ) -> Result<Self, ManeuverInputErrorV1> {
+        if !horizontal_braking_bias_beta.is_finite()
+            || !(0.0..=2.0).contains(&horizontal_braking_bias_beta)
+        {
+            return Err(ManeuverInputErrorV1::InvalidInput(
+                "horizontal braking bias must be finite and in [0, 2]".into(),
+            ));
+        }
+        if horizontal_braking_bias_beta == 0.0 {
+            return match vertical_shape_mps2 {
+                Some(shape) => Self::new_checked_shaped(
+                    scenario,
+                    first_command_physics_step,
+                    absolute_deadline_physics_step,
+                    shape,
+                ),
+                None => Self::new_checked(
+                    scenario,
+                    first_command_physics_step,
+                    absolute_deadline_physics_step,
+                ),
+            };
+        }
+        if vertical_shape_mps2
+            .is_some_and(|shape| !shape.is_finite() || shape <= 0.0 || shape > 4.0)
+        {
+            return Err(ManeuverInputErrorV1::InvalidInput(
+                "vertical shape must be finite and in (0, 4]".into(),
+            ));
+        }
+        let mut controller = match vertical_shape_mps2 {
+            Some(shape) => Self::new_checked_shaped(
+                scenario,
+                first_command_physics_step,
+                absolute_deadline_physics_step,
+                shape,
+            )?,
+            None => Self::new_checked(
+                scenario,
+                first_command_physics_step,
+                absolute_deadline_physics_step,
+            )?,
+        };
+        controller.horizontal_braking_bias_beta = Some(horizontal_braking_bias_beta);
+        Ok(controller)
     }
 
     fn check_observation(&self, observation: &Observation) -> Result<(), String> {
@@ -200,6 +261,23 @@ impl ManeuverControllerV2 for PolynomialLandingController {
                 "quadratic_horizontal_quadratic_vertical_exact_discrete".into();
             descriptor.backend.configuration["initial_vertical_shape_mps2"] = shape.into();
         }
+        if let Some(beta) = self.horizontal_braking_bias_beta {
+            descriptor.implementation =
+                "polynomial-landing-horizontal-braking-bias-controller-v1".into();
+            descriptor.backend.implementation =
+                "polynomial_landing_horizontal_braking_bias_v1".into();
+            descriptor.backend.configuration["reference_family"] =
+                if self.vertical_shape_mps2.is_some() {
+                    "quadratic_horizontal_plus_exact_discrete_cubic_braking_quadratic_vertical"
+                } else {
+                    "quadratic_horizontal_plus_exact_discrete_cubic_braking_affine_vertical"
+                }
+                .into();
+            descriptor.backend.configuration["horizontal_braking_bias_beta"] = beta.into();
+            if let Some(shape) = self.vertical_shape_mps2 {
+                descriptor.backend.configuration["initial_vertical_shape_mps2"] = shape.into();
+            }
+        }
         descriptor
     }
 
@@ -277,7 +355,16 @@ impl ManeuverControllerV2 for PolynomialLandingController {
                 position_m: observation.position_m,
                 velocity_mps: observation.velocity_mps,
             };
-            let reference = if let Some(shape) = self.vertical_shape_mps2 {
+            let reference = if let Some(beta) = self.horizontal_braking_bias_beta {
+                build_horizontal_braking_reference(
+                    &self.ctx,
+                    start,
+                    end,
+                    end_tick - observation.physics_step,
+                    self.vertical_shape_mps2,
+                    beta,
+                )?
+            } else if let Some(shape) = self.vertical_shape_mps2 {
                 crate::poly_landing::build_shaped_reference(
                     &self.ctx,
                     start,
@@ -421,5 +508,64 @@ impl ManeuverControllerV2 for PolynomialLandingController {
         }
         self.feedback.native_end = Some(end);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod horizontal_braking_tests {
+    use super::*;
+
+    #[test]
+    fn zero_bias_constructor_preserves_checked_identity_reference_and_first_command() {
+        let mut scenario: ScenarioSpec = serde_json::from_str(include_str!(
+            "../../../fixtures/scenarios/flat_terminal_descent.json"
+        ))
+        .unwrap();
+        scenario.sim.max_time_s = 90.0;
+        let context = RunContext::from_scenario(&scenario).unwrap();
+        let observation = pd_core::SimulationState::new(&context)
+            .unwrap()
+            .build_observation(&context);
+        let deadline = 10_800;
+        let mut established =
+            PolynomialLandingController::new_checked(&scenario, 0, deadline).unwrap();
+        let mut zero_bias = PolynomialLandingController::new_checked_horizontal_braking_bias(
+            &scenario, 0, deadline, None, 0.0,
+        )
+        .unwrap();
+        assert_eq!(established.descriptor(), zero_bias.descriptor());
+        let request = ManeuverRequestV2 {
+            schema_version: 2,
+            id: "zero-bias-parity".into(),
+            goal: ManeuverGoalV2::LandOnMissionTargetAt {
+                target_pad_id: context.target_pad.id.clone(),
+                reference_end_physics_step: 5_760,
+            },
+        };
+        assert_eq!(
+            established.submit(&request, &observation).unwrap(),
+            AdmissionV2::Accepted
+        );
+        assert_eq!(
+            zero_bias.submit(&request, &observation).unwrap(),
+            AdmissionV2::Accepted
+        );
+        let established_reference = established.feedback().accepted.unwrap().reference;
+        let zero_bias_reference = zero_bias.feedback().accepted.unwrap().reference;
+        assert_eq!(established_reference, zero_bias_reference);
+        assert_eq!(
+            serde_json::to_vec(&established_reference).unwrap(),
+            serde_json::to_vec(&zero_bias_reference).unwrap()
+        );
+        let established_frame = established.frame(&observation).unwrap();
+        let zero_bias_frame = zero_bias.frame(&observation).unwrap();
+        match (established_frame, zero_bias_frame) {
+            (ManeuverFrameV2::Command(a), ManeuverFrameV2::Command(b)) => {
+                assert_eq!(a.command, b.command);
+                assert_eq!(a.phase, b.phase);
+                assert_eq!(a.metrics, b.metrics);
+            }
+            _ => panic!("zero-bias frame parity changed"),
+        }
     }
 }

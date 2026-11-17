@@ -2,7 +2,7 @@
 use super::calibration::{WitnessMonitor, WitnessRecipe, witness_command};
 use super::*;
 use pd_control::arrival_actuation::{AllocationRegime, ArrivalActuationProfile, ArrivalAllocation};
-use pd_control::maneuver::{ArrivalLandingController, ArrivalLandingProgram};
+use pd_control::maneuver::{ArrivalLandingController, ArrivalLandingProgram, LandingCandidateV3};
 
 enum Executor {
     Guidance(Box<ArrivalLandingController>),
@@ -201,6 +201,8 @@ pub struct ArrivalEpisode {
     minimum_fuel_timing: bool,
     extended_timing_bank: bool,
     recovery_timing: bool,
+    explicit_timing_selection: Option<String>,
+    candidate_grid: Option<Vec<LandingCandidateV3>>,
     measurements: Option<ExecutionMeasurements>,
 }
 
@@ -208,7 +210,7 @@ pub struct ArrivalEpisode {
 impl ArrivalEpisode {
     #[new]
     #[allow(clippy::too_many_arguments)] // Preserve the existing Python argument order.
-    #[pyo3(signature=(scenario_json, program_json, captured=false, descriptor_json=None, input_files=None, actuation_profile=None, witness_recipe_json=None, timing_selection=None, measure_timing=false))]
+    #[pyo3(signature=(scenario_json, program_json, captured=false, descriptor_json=None, input_files=None, actuation_profile=None, witness_recipe_json=None, timing_selection=None, measure_timing=false, candidate_grid_json=None))]
     fn new(
         scenario_json: &str,
         program_json: &str,
@@ -219,6 +221,7 @@ impl ArrivalEpisode {
         witness_recipe_json: Option<&str>,
         timing_selection: Option<&str>,
         measure_timing: bool,
+        candidate_grid_json: Option<&str>,
     ) -> PyResult<Self> {
         let scenario: ScenarioSpec = decode(scenario_json)?;
         let program: ArrivalLandingProgram = decode(program_json)?;
@@ -231,8 +234,31 @@ impl ArrivalEpisode {
             Some("minimum_fuel_grid_v1") => (true, false, false),
             Some("minimum_fuel_extended_grid_v1") => (true, true, false),
             Some("extended_grid_with_recovery_v2") => (true, true, true),
+            Some("explicit_candidate_grid_v3" | "explicit_recovery_grid_v3") => {
+                (false, false, false)
+            }
             Some(_) => return Err(error("unknown timing selection profile")),
         };
+        let explicit_timing_selection = timing_selection
+            .filter(|selection| {
+                matches!(
+                    *selection,
+                    "explicit_candidate_grid_v3" | "explicit_recovery_grid_v3"
+                )
+            })
+            .map(str::to_owned);
+        let candidate_grid: Option<Vec<LandingCandidateV3>> =
+            candidate_grid_json.map(decode).transpose()?;
+        if explicit_timing_selection.is_some() != candidate_grid.is_some() {
+            return Err(error(
+                "explicit timing selection and candidate_grid_json must be supplied together",
+            ));
+        }
+        if explicit_timing_selection.is_some() && recipe.is_some() {
+            return Err(error(
+                "explicit candidate timing requires the guidance executor",
+            ));
+        }
         if minimum_fuel_timing && recipe.is_some() {
             return Err(error("fuel-ranked timing requires the guidance executor"));
         }
@@ -296,6 +322,17 @@ impl ArrivalEpisode {
                 c.use_minimum_fuel_timing().map_err(error)?;
             }
         }
+        if let Some(candidates) = &candidate_grid
+            && let Executor::Guidance(c) = &mut controller
+        {
+            if explicit_timing_selection.as_deref() == Some("explicit_recovery_grid_v3") {
+                c.use_explicit_recovery_candidates(candidates.clone())
+                    .map_err(error)?;
+            } else {
+                c.use_explicit_candidates(candidates.clone())
+                    .map_err(error)?;
+            }
+        }
         if measure_timing && let Executor::Guidance(c) = &mut controller {
             c.enable_timing_measurement().map_err(error)?;
         }
@@ -325,6 +362,16 @@ impl ArrivalEpisode {
                     }
                     .into(),
                 );
+        }
+        if let Some(selection) = &explicit_timing_selection {
+            let configuration = descriptor.configuration.as_object_mut().ok_or_else(|| {
+                error("candidate timing descriptor configuration must be an object")
+            })?;
+            configuration.insert("timing_selection".into(), selection.clone().into());
+            configuration.insert(
+                "candidate_grid".into(),
+                serde_json::to_value(candidate_grid.as_ref().unwrap()).map_err(error)?,
+            );
         }
         descriptor.validate().map_err(error)?;
         let end = (scenario.sim.max_time_s * 120.0).floor() as u64;
@@ -360,6 +407,8 @@ impl ArrivalEpisode {
             minimum_fuel_timing,
             extended_timing_bank,
             recovery_timing,
+            explicit_timing_selection,
+            candidate_grid,
             measurements: measure_timing.then(ExecutionMeasurements::default),
             profile,
             witness_recipe: recipe,
@@ -478,6 +527,7 @@ impl ArrivalEpisode {
         )
     }
 }
+
 impl ArrivalEpisode {
     fn live(&self) -> PyResult<&Episode> {
         self.episode
@@ -488,7 +538,11 @@ impl ArrivalEpisode {
         let e = self.live()?;
         let o = e.observation();
         let mut value = serde_json::json!({"physics_steps":o.physics_step,"stop":e.stop(),"fingerprint":format!("{:x}",self.fingerprint.clone().finalize()),"native_success":self.native_success,"observation":o,"feedback":self.controller.feedback(),"arrival":self.controller.arrival(),"landing_search":self.controller.landing_search(),"model_steps":self.controller.model_steps(),"forecast_steps":self.controller.forecast_steps()});
-        if self.minimum_fuel_timing {
+        if let Some(selection) = &self.explicit_timing_selection {
+            value["timing_selection"] = selection.clone().into();
+            value["candidate_grid"] =
+                serde_json::to_value(self.candidate_grid.as_ref().unwrap()).map_err(error)?;
+        } else if self.minimum_fuel_timing {
             value["timing_selection"] = if self.recovery_timing {
                 "extended_grid_with_recovery_v2"
             } else if self.extended_timing_bank {
@@ -523,5 +577,111 @@ impl ArrivalEpisode {
         info["feedback"] = serde_json::to_value(self.controller.feedback()).map_err(error)?;
         info["arrival"] = self.controller.arrival();
         Ok((result, info))
+    }
+}
+
+#[cfg(test)]
+mod explicit_timing_tests {
+    use super::*;
+
+    #[test]
+    fn explicit_grid_binds_exact_order_to_descriptor_and_episode_info() {
+        let scenario: ScenarioSpec = serde_json::from_str(include_str!(
+            "../../../fixtures/scenarios/flat_terminal_descent.json"
+        ))
+        .unwrap();
+        let scenario_json = serde_json::to_string(&scenario).unwrap();
+        let program = ArrivalLandingProgram {
+            arrival: None,
+            land: true,
+        };
+        let program_json = serde_json::to_string(&program).unwrap();
+        let candidates = vec![
+            LandingCandidateV3 {
+                coast_ticks: 90,
+                duration_ticks: 5_760,
+                vertical_shape_mps2: None,
+                horizontal_braking_bias: 0.0,
+            },
+            LandingCandidateV3 {
+                coast_ticks: 90,
+                duration_ticks: 5_760,
+                vertical_shape_mps2: Some(0.5),
+                horizontal_braking_bias: 0.25,
+            },
+        ];
+        let candidate_grid_json = serde_json::to_string(&candidates).unwrap();
+        let episode = ArrivalEpisode::new(
+            &scenario_json,
+            &program_json,
+            false,
+            None,
+            None,
+            None,
+            None,
+            Some("explicit_candidate_grid_v3"),
+            false,
+            Some(&candidate_grid_json),
+        )
+        .unwrap();
+        assert_eq!(
+            episode.descriptor.configuration["timing_selection"],
+            "explicit_candidate_grid_v3"
+        );
+        assert_eq!(
+            episode.descriptor.configuration["candidate_grid"],
+            serde_json::to_value(&candidates).unwrap()
+        );
+        let info = episode.info().unwrap();
+        assert_eq!(info["timing_selection"], "explicit_candidate_grid_v3");
+        assert_eq!(
+            info["candidate_grid"],
+            serde_json::to_value(&candidates).unwrap()
+        );
+    }
+
+    #[test]
+    fn explicit_grid_requires_its_named_selector_and_grid_payload() {
+        let scenario: ScenarioSpec = serde_json::from_str(include_str!(
+            "../../../fixtures/scenarios/flat_terminal_descent.json"
+        ))
+        .unwrap();
+        let scenario_json = serde_json::to_string(&scenario).unwrap();
+        let program_json = serde_json::to_string(&ArrivalLandingProgram {
+            arrival: None,
+            land: true,
+        })
+        .unwrap();
+        let grid = r#"[{"coast_ticks":90,"duration_ticks":5760,"vertical_shape_mps2":null,"horizontal_braking_bias":0.0}]"#;
+        assert!(
+            ArrivalEpisode::new(
+                &scenario_json,
+                &program_json,
+                false,
+                None,
+                None,
+                None,
+                None,
+                Some("explicit_candidate_grid_v3"),
+                false,
+                None,
+            )
+            .is_err()
+        );
+        assert!(
+            ArrivalEpisode::new(
+                &scenario_json,
+                &program_json,
+                false,
+                None,
+                None,
+                None,
+                None,
+                Some("minimum_fuel_grid_v1"),
+                false,
+                Some(grid),
+            )
+            .is_err()
+        );
     }
 }
