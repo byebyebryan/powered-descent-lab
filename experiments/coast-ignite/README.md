@@ -87,3 +87,26 @@ The episode descriptor records the option when enabled. When recovery runs,
 `landing_search.no_plan_recovery` records the initial no-plan search and the
 recovery decisions. The original handoff and a later retry are separate
 observations. Omitting the option reproduces the historical behavior.
+
+### Baseline for learned approach decisions
+
+On the retained flat airborne inputs, enabling recovery raised verified direct
+Poly landings from 43/50 to 50/50 on confirmation and from 8/16 to 16/16 on the
+harder shift set. All 53 previously accepted command streams matched exactly.
+Five confirmation cases landed after vertical arrest and a flyback. The
+recovery [flight comparison](http://starship:8787/reports/7a2567426a5d3ed6ae32e528be0aa48039b276a7253e682be2fade01af3d6d63/report.html)
+and its closeout are retained under
+`outputs/poly-no-plan-recovery/20261119T220921Z-final/`.
+
+Compare immediate handoff with the learned wait/brake/handoff policy on the
+same starts. Enable recovery in both arms and hold the candidate bank, original
+episode deadline and cumulative work limit fixed. Evaluate verified landing
+preservation, then paired overshoot, reverse travel and fuel. Record recovery
+activation and the clean approaches that needed no policy intervention.
+
+The prior locked policy chose handoffs that reached `NoPlan` in all three
+cases where it lost a direct Poly landing. Its results are historical and
+precede the recovery option. Use these exposed starts for diagnosis and keep
+fresh starts for qualification. The
+[prior policy comparison](http://starship:8787/reports/25f55da3b09bf9fd5cc00c752efe2b1fb363327a19b4a11340a59ebe6c07cad4/report.html)
+and lock are retained under `outputs/rl-flyback/20261119T210144Z/`.
