@@ -32,6 +32,7 @@ fn main() {
         "Cargo.lock",
         "examples/coast-ignite-policy/build.rs",
         "experiments/coast-ignite/pyproject.toml",
+        "fixtures/scenarios/flat_terminal_descent.json",
     ] {
         append(&root.join(path), &mut files);
     }

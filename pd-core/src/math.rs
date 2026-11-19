@@ -24,6 +24,23 @@ impl Vec2 {
     pub fn length(self) -> f64 {
         (self.x * self.x + self.y * self.y).sqrt()
     }
+
+    /// Thrust attitude opposite velocity, measured from upright. At rest there
+    /// is no retrograde direction, so use upright. Canonicalize signed zero and
+    /// the downward axis; non-finite velocity remains invalid to input validation.
+    pub fn retrograde_attitude_rad(self) -> f64 {
+        if self.x == 0.0 && self.y == 0.0 {
+            return 0.0;
+        }
+        let angle = (-self.x).atan2(-self.y);
+        if angle == 0.0 {
+            0.0
+        } else if angle == -std::f64::consts::PI {
+            std::f64::consts::PI
+        } else {
+            angle
+        }
+    }
 }
 
 impl Add for Vec2 {

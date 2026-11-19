@@ -1,4 +1,5 @@
 //! Approach-specific Python binding; the neutral physical bridge stays independent.
+mod approach;
 mod arrival;
 mod calibration;
 mod diagnostics;
@@ -376,6 +377,7 @@ fn generate_proposal(anchor_json: &str, seed: u64, cohort: &str, index: u64) -> 
 #[pymodule]
 fn pd_coast_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CoastEpisode>()?;
+    m.add_class::<approach::ApproachEpisode>()?;
     m.add_class::<arrival::ArrivalEpisode>()?;
     m.add_function(wrap_pyfunction!(calibration::actuation_bench, m)?)?;
     m.add_function(wrap_pyfunction!(calibration::generate_witness, m)?)?;

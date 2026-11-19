@@ -736,6 +736,156 @@ mod tests {
             frame = c.frame(&live.build_observation(&ctx), 2_000_000).unwrap();
         }
     }
+
+    #[test]
+    fn explicit_grid_can_be_configured_before_a_retained_tick_clock() {
+        let mut s: ScenarioSpec = serde_json::from_str(include_str!(
+            "../../../fixtures/scenarios/flat_terminal_descent.json"
+        ))
+        .unwrap();
+        s.initial_state.position_m = pd_core::Vec2::new(0.0, 800.0);
+        s.initial_state.velocity_mps = pd_core::Vec2::new(0.0, -30.0);
+        s.sim.max_time_s = 90.0;
+        let ctx = RunContext::from_scenario(&s).unwrap();
+        let mut live = SimulationState::new(&ctx).unwrap();
+        for _ in 0..120 {
+            live.set_command(Command::idle());
+            assert_eq!(
+                live.step_physics_and_classify_contact(&ctx),
+                ContactClassification::None
+            );
+        }
+        let handoff = live.build_observation(&ctx);
+        let candidate = LandingCandidateV3 {
+            coast_ticks: 90,
+            duration_ticks: 5_760,
+            vertical_shape_mps2: None,
+            horizontal_braking_bias: 0.0,
+        };
+        let mut c = ArrivalLandingController::with_explicit_candidates_from_tick(
+            &s,
+            ArrivalLandingProgram {
+                arrival: None,
+                land: true,
+            },
+            vec![candidate.clone()],
+            handoff.physics_step,
+            true,
+        )
+        .unwrap();
+        assert_eq!(c.deadline, 10_800);
+        let _ = c.frame(&handoff, 2_000_000).unwrap();
+        assert_eq!(
+            c.landing_search().selection_observation.as_ref(),
+            Some(&handoff)
+        );
+        assert_eq!(
+            c.landing_search().selector,
+            "poly_native_explicit_candidate_grid_v3"
+        );
+        assert_eq!(
+            c.landing_search().explicit_candidate_grid,
+            Some(vec![candidate])
+        );
+        assert!(c.selection_wall_ns().is_some_and(|elapsed| elapsed > 0));
+        assert!(
+            ArrivalLandingController::with_explicit_candidates_from_tick(
+                &s,
+                ArrivalLandingProgram {
+                    arrival: None,
+                    land: true,
+                },
+                vec![LandingCandidateV3 {
+                    coast_ticks: 90,
+                    duration_ticks: 5_760,
+                    vertical_shape_mps2: None,
+                    horizontal_braking_bias: 0.0,
+                }],
+                121,
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            ArrivalLandingController::with_explicit_candidates_from_tick(
+                &s,
+                ArrivalLandingProgram {
+                    arrival: Some(ArrivalRequest {
+                        waypoint: pd_core::TransferWaypointSpec {
+                            id: "invalid-continuation".into(),
+                            position_m: pd_core::Vec2::new(0.0, 1.0),
+                            handoff_tangent_unit: Some(pd_core::Vec2::new(1.0, 0.0)),
+                            capture_radius_m: 1.0,
+                            max_cross_track_m: 1.0,
+                            max_outbound_heading_error_rad: 0.1,
+                            min_outbound_progress_mps: 0.0,
+                            max_outbound_cross_speed_mps: None,
+                            min_speed_mps: 0.0,
+                            max_speed_mps: 1.0,
+                            min_vertical_speed_mps: None,
+                            max_vertical_speed_mps: None,
+                        },
+                        deadline_physics_step: 10_000,
+                    }),
+                    land: true,
+                },
+                vec![LandingCandidateV3 {
+                    coast_ticks: 90,
+                    duration_ticks: 5_760,
+                    vertical_shape_mps2: None,
+                    horizontal_braking_bias: 0.0,
+                }],
+                handoff.physics_step,
+                false,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn explicit_grid_budget_failure_discards_a_partially_ranked_bank() {
+        let mut s: ScenarioSpec = serde_json::from_str(include_str!(
+            "../../../fixtures/scenarios/flat_terminal_descent.json"
+        ))
+        .unwrap();
+        s.initial_state.position_m = pd_core::Vec2::new(0.0, 800.0);
+        s.initial_state.velocity_mps = pd_core::Vec2::new(0.0, -30.0);
+        s.sim.max_time_s = 90.0;
+        let ctx = RunContext::from_scenario(&s).unwrap();
+        let o = SimulationState::new(&ctx).unwrap().build_observation(&ctx);
+        let candidate = LandingCandidateV3 {
+            coast_ticks: 90,
+            duration_ticks: 5_760,
+            vertical_shape_mps2: None,
+            horizontal_braking_bias: 0.0,
+        };
+        let mut c = ArrivalLandingController::new(
+            &s,
+            ArrivalLandingProgram {
+                arrival: None,
+                land: true,
+            },
+        )
+        .unwrap();
+        c.use_explicit_candidates(vec![candidate.clone(), candidate])
+            .unwrap();
+
+        assert!(c.frame(&o, 6_500).unwrap_err().contains("resource limit"));
+        assert_eq!(c.landing_search().candidates.len(), 1);
+        assert_eq!(
+            c.landing_search().candidates[0]["result"],
+            "predicted_target_landing"
+        );
+        assert_eq!(c.landing_search().explicit_selection_complete, Some(false));
+        assert_eq!(
+            c.landing_search().explicit_candidate_grid_enumerated,
+            Some(false)
+        );
+        assert!(c.landing_search().chosen_candidate_index.is_none());
+        assert!(c.landing_search().chosen_coast_ticks.is_none());
+        assert!(c.burn_start.is_none());
+        assert!(c.frame(&o, 10_000_000).unwrap_err().contains("closed"));
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -947,6 +1097,34 @@ impl ArrivalLandingController {
         )?;
         if !first_tick.is_multiple_of(2) || first_tick >= c.deadline {
             return Err("invalid retained landing continuation tick".into());
+        }
+        c.next_tick = first_tick;
+        Ok(c)
+    }
+
+    /// Start the exact caller-supplied landing search at a retained airborne
+    /// tick. Configure the selector and optional timing side channel before
+    /// advancing its clock, while preserving the original plant and deadline.
+    pub fn with_explicit_candidates_from_tick(
+        scenario: &ScenarioSpec,
+        program: ArrivalLandingProgram,
+        candidates: Vec<LandingCandidateV3>,
+        first_tick: u64,
+        measure_timing: bool,
+    ) -> Result<Self, String> {
+        if program.arrival.is_some() || !program.land {
+            return Err(
+                "explicit continuation requires landing-only guidance without an arrival goal"
+                    .into(),
+            );
+        }
+        let mut c = Self::new(scenario, program)?;
+        if !first_tick.is_multiple_of(2) || first_tick >= c.deadline {
+            return Err("invalid retained landing continuation tick".into());
+        }
+        c.use_explicit_candidates(candidates)?;
+        if measure_timing {
+            c.enable_timing_measurement()?;
         }
         c.next_tick = first_tick;
         Ok(c)
