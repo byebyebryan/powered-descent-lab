@@ -1,0 +1,318 @@
+use super::*;
+use pd_core::Vec2;
+
+fn scenario(x: f64, y: f64, vx: f64, vy: f64) -> ScenarioSpec {
+    let mut s: ScenarioSpec = serde_json::from_str(include_str!(
+        "../../../../../fixtures/scenarios/flat_terminal_descent.json"
+    ))
+    .unwrap();
+    s.sim.max_time_s = 90.0;
+    s.initial_state.position_m = Vec2::new(x, y);
+    s.initial_state.velocity_mps = Vec2::new(vx, vy);
+    s.initial_state.attitude_rad = s.initial_state.velocity_mps.retrograde_attitude_rad();
+    s.initial_state.angular_rate_radps = 0.0;
+    s
+}
+
+fn candidate(coast_ticks: u64, duration_ticks: u64) -> LandingCandidateV3 {
+    LandingCandidateV3 {
+        coast_ticks,
+        duration_ticks,
+        vertical_shape_mps2: None,
+        horizontal_braking_bias: 0.0,
+    }
+}
+
+fn controller(
+    s: &ScenarioSpec,
+    grid: Vec<LandingCandidateV3>,
+    tick: u64,
+) -> ArrivalLandingController {
+    let mut c = ArrivalLandingController::with_explicit_candidates_from_tick(
+        s,
+        ArrivalLandingProgram {
+            arrival: None,
+            land: true,
+        },
+        grid,
+        tick,
+        false,
+    )
+    .unwrap();
+    c.enable_no_plan_recovery().unwrap();
+    c
+}
+
+// The same 198 declared timing pairs used by the direct Poly case. The tests
+// require no saved captures, policy weights or generated files.
+fn full_bank() -> Vec<LandingCandidateV3> {
+    let mut pairs = std::collections::BTreeSet::new();
+    for c in [0, 60, 120, 240, 360, 480, 600, 720, 840, 960, 1080, 1200] {
+        for d in [6, 8, 10, 12, 14, 16, 18, 20, 24, 30, 36] {
+            pairs.insert((c, d * 120));
+        }
+    }
+    for c in [60, 90, 120, 180, 240, 360] {
+        for d in [
+            6, 8, 10, 12, 14, 16, 18, 20, 24, 30, 36, 42, 48, 54, 60, 66, 72, 80, 89,
+        ] {
+            if c + d * 120 + 4 <= 10800 {
+                pairs.insert((c, d * 120));
+            }
+        }
+    }
+    pairs.into_iter().map(|(c, d)| candidate(c, d)).collect()
+}
+
+#[test]
+fn both_signed_empty_banks_recover_and_match_live_reselection_and_contact() {
+    let cases = [
+        (
+            833.613509716378,
+            579.9922047504928,
+            -139.63199362515144,
+            -42.50178942349363,
+            60,
+        ),
+        (
+            -885.9248707642129,
+            599.3193024908611,
+            146.28521711181787,
+            -35.807023700250085,
+            120,
+        ),
+    ];
+    for (x, y, vx, vy, expected_prefix) in cases {
+        let s = scenario(x, y, vx, vy);
+        let ctx = RunContext::from_scenario(&s).unwrap();
+        let mut live = SimulationState::new(&ctx).unwrap();
+        let mut c = controller(&s, full_bank(), 0);
+        let initial = live.build_observation(&ctx);
+        let expected_sign = -vx.signum();
+        let mut previous_work = 0;
+        loop {
+            let o = live.build_observation(&ctx);
+            let remaining_work = 3_000_000 - o.physics_step - c.work_steps() - 2;
+            let frame = c.frame(&o, remaining_work).unwrap();
+            assert!(c.work_steps() >= previous_work);
+            previous_work = c.work_steps();
+            let feedback = c.selection.no_plan_recovery.as_ref().unwrap();
+            assert_eq!(
+                feedback.initial_no_plan.selection_observation.as_ref(),
+                Some(&initial)
+            );
+            assert!(feedback.initial_no_plan.no_plan);
+            assert_eq!(feedback.initial_no_plan.candidates.len(), 198);
+            assert_eq!(
+                feedback.mode,
+                RecoveryMode::HorizontalBrake,
+                "{:?}",
+                feedback.prefix_attempts
+            );
+            assert_eq!(feedback.prefix_ticks, Some(expected_prefix));
+            if o.physics_step < expected_prefix {
+                assert_eq!(frame.phase.as_deref(), Some("no_plan_horizontal_brake"));
+                assert_eq!(frame.command.throttle_frac, 1.0);
+                assert_eq!(
+                    frame.command.target_attitude_rad,
+                    expected_sign * std::f64::consts::FRAC_PI_2
+                );
+            }
+            if o.physics_step == expected_prefix {
+                assert_eq!(feedback.retry_outcome, Some(RetryOutcome::VerifiedLanding));
+                assert_eq!(feedback.handoff_observation.as_ref(), Some(&o));
+                let forecast = feedback.prefix_attempts.last().unwrap();
+                assert_eq!(forecast.forecast_handoff.as_ref(), Some(&o));
+                assert_eq!(
+                    forecast.chosen_candidate_index,
+                    c.selection.chosen_candidate_index
+                );
+                assert_eq!(c.selection.selection_observation.as_ref(), Some(&o));
+                assert_eq!(c.selection.candidates.len(), 198);
+            }
+            live.set_command(frame.command);
+            let mut contact = ContactClassification::None;
+            for _ in 0..2 {
+                contact = live.step_physics_and_classify_contact(&ctx);
+                if contact != ContactClassification::None {
+                    break;
+                }
+            }
+            if contact != ContactClassification::None {
+                assert_eq!(
+                    contact,
+                    ContactClassification::StableTouchdown { on_target: true }
+                );
+                let choice = &c.selection.candidates[c.selection.chosen_candidate_index.unwrap()];
+                assert_eq!(live.physics_step, choice["contact_tick"].as_u64().unwrap());
+                assert_eq!(live.fuel_kg, choice["remaining_fuel_kg"].as_f64().unwrap());
+                break;
+            }
+            assert!(live.physics_step < c.deadline);
+        }
+    }
+}
+
+#[test]
+fn narrow_budget_preserves_live_arrest_and_hold_through_deadline() {
+    let s = scenario(-300.0, 400.0, 20.0, -22.0);
+    let ctx = RunContext::from_scenario(&s).unwrap();
+    let mut live = SimulationState::new(&ctx).unwrap();
+    let mut c = controller(&s, vec![candidate(60, 4)], 0);
+    let limit = c.deadline + 100;
+    while live.physics_step < c.deadline {
+        let o = live.build_observation(&ctx);
+        let frame = c
+            .frame(&o, limit - o.physics_step - c.work_steps() - 2)
+            .unwrap();
+        assert_eq!(frame.command.target_attitude_rad, 0.0);
+        assert!(frame.command.throttle_frac > 0.0);
+        assert!(c.work_steps() + live.physics_step + 2 <= limit);
+        live.set_command(frame.command);
+        for _ in 0..2 {
+            assert_eq!(
+                live.step_physics_and_classify_contact(&ctx),
+                ContactClassification::None
+            );
+        }
+    }
+    let recovery = c.selection.no_plan_recovery.as_ref().unwrap();
+    assert_eq!(recovery.mode, RecoveryMode::VerticalArrest);
+    assert_eq!(
+        recovery.prefix_attempts.last().unwrap().outcome,
+        PrefixOutcome::ForecastBudget
+    );
+    assert_eq!(recovery.retry_outcome, Some(RetryOutcome::ForecastBudget));
+    assert!(recovery.vertical_hold && c.selection.no_plan);
+    assert!(c.selection.chosen_candidate_index.is_none());
+    assert!(live.fuel_kg < s.vehicle.initial_fuel_kg);
+    assert!(live.velocity_mps.y.abs() < 0.05);
+    assert!(
+        (live.position_m.y - recovery.handoff_observation.as_ref().unwrap().position_m.y).abs()
+            < 0.05
+    );
+}
+
+#[test]
+fn vertical_protection_cannot_rescue_an_imminent_contact_and_does_not_claim_a_pad_plan() {
+    let s = scenario(25.0, 11.0, 14.0, -60.0);
+    let ctx = RunContext::from_scenario(&s).unwrap();
+    let mut live = SimulationState::new(&ctx).unwrap();
+    let mut c = controller(&s, vec![candidate(60, 4)], 0);
+    loop {
+        let frame = c.frame(&live.build_observation(&ctx), 100_000).unwrap();
+        assert_eq!(frame.phase.as_deref(), Some("no_plan_vertical_arrest"));
+        assert_eq!(frame.command.throttle_frac, 1.0);
+        live.set_command(frame.command);
+        for _ in 0..2 {
+            if live.step_physics_and_classify_contact(&ctx) != ContactClassification::None {
+                assert_eq!(
+                    live.contact_diagnostics(&ctx).classification,
+                    ContactClassification::Crash
+                );
+                assert!(c.selection.no_plan);
+                assert!(
+                    c.selection
+                        .no_plan_recovery
+                        .as_ref()
+                        .unwrap()
+                        .handoff_observation
+                        .is_none()
+                );
+                return;
+            }
+        }
+        assert!(live.physics_step < 60);
+    }
+}
+
+#[test]
+fn unsupported_terrain_and_partial_initial_search_do_not_activate_recovery() {
+    let mut s = scenario(-300.0, 400.0, 20.0, -22.0);
+    let ctx = RunContext::from_scenario(&s).unwrap();
+    let o = SimulationState::new(&ctx).unwrap().build_observation(&ctx);
+    let grid = vec![candidate(60, 4)];
+    let mut c = controller(&s, grid.clone(), 0);
+    assert!(c.frame(&o, 1).unwrap_err().contains("resource limit"));
+    assert_eq!(c.selection.explicit_selection_complete, Some(false));
+    assert!(c.selection.no_plan_recovery.is_none());
+    assert!(c.enable_no_plan_recovery().is_err());
+    let pd_core::TerrainDefinition::Heightfield { points_m } = &mut s.world.terrain;
+    points_m[0].y = 4.0;
+    let mut c = ArrivalLandingController::with_explicit_candidates_from_tick(
+        &s,
+        ArrivalLandingProgram {
+            arrival: None,
+            land: true,
+        },
+        grid,
+        0,
+        false,
+    )
+    .unwrap();
+    assert!(
+        c.enable_no_plan_recovery()
+            .unwrap_err()
+            .contains("flat terrain")
+    );
+}
+
+#[test]
+fn successful_first_bank_keeps_legacy_frames_feedback_and_work_on_a_retained_clock() {
+    let s = scenario(0.0, 800.0, 0.0, -30.0);
+    let ctx = RunContext::from_scenario(&s).unwrap();
+    let mut live = SimulationState::new(&ctx).unwrap();
+    for _ in 0..120 {
+        live.step_physics_and_classify_contact(&ctx);
+    }
+    let grid = vec![candidate(90, 5_760)];
+    let mut enabled = controller(&s, grid.clone(), live.physics_step);
+    let mut legacy = ArrivalLandingController::with_explicit_candidates_from_tick(
+        &s,
+        ArrivalLandingProgram {
+            arrival: None,
+            land: true,
+        },
+        grid,
+        live.physics_step,
+        false,
+    )
+    .unwrap();
+    loop {
+        let o = live.build_observation(&ctx);
+        let frame = enabled.frame(&o, 1_000_000).unwrap();
+        assert_eq!(frame, legacy.frame(&o, 1_000_000).unwrap());
+        assert_eq!(enabled.work_steps(), legacy.work_steps());
+        assert!(enabled.selection.no_plan_recovery.is_none());
+        live.set_command(frame.command);
+        for _ in 0..2 {
+            let contact = live.step_physics_and_classify_contact(&ctx);
+            if contact != ContactClassification::None {
+                assert_eq!(
+                    contact,
+                    ContactClassification::StableTouchdown { on_target: true }
+                );
+                let unchanged = serde_json::to_value(&legacy.selection).unwrap();
+                assert!(unchanged.get("no_plan_recovery").is_none());
+                assert_eq!(serde_json::to_value(&enabled.selection).unwrap(), unchanged);
+                return;
+            }
+        }
+        assert!(live.physics_step < enabled.deadline);
+    }
+}
+
+#[test]
+fn arrested_initial_no_plan_holds_without_a_redundant_retry() {
+    let mut s = scenario(0.0, 200.0, 0.0, 0.0);
+    s.initial_state.attitude_rad = 0.0;
+    let ctx = RunContext::from_scenario(&s).unwrap();
+    let live = SimulationState::new(&ctx).unwrap();
+    let mut c = controller(&s, vec![candidate(60, 4)], 0);
+    let f = c.frame(&live.build_observation(&ctx), 3_000_000).unwrap();
+    assert_eq!(f.phase.as_deref(), Some("no_plan_vertical_hold"));
+    let feedback = c.selection.no_plan_recovery.as_ref().unwrap();
+    assert!(feedback.vertical_hold);
+    assert!(feedback.handoff_observation.is_none() && feedback.retry_outcome.is_none());
+    assert_eq!(c.work_steps(), feedback.initial_no_plan.forecast_steps);
+}

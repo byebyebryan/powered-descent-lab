@@ -201,6 +201,7 @@ pub struct ApproachEpisode {
     descriptor: AgentDescriptorV1,
     candidate_grid: Vec<LandingCandidateV3>,
     candidate_grid_version: String,
+    no_plan_recovery: bool,
     evidence_scope: Option<EvidenceScope>,
     evidence_before: Option<EvidenceSnapshotV1>,
     fingerprint: Sha256,
@@ -220,7 +221,7 @@ pub struct ApproachEpisode {
 impl ApproachEpisode {
     #[new]
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature=(scenario_json, candidate_grid_json, captured=false, descriptor_json=None, input_files=None, measure_timing=false))]
+    #[pyo3(signature=(scenario_json, candidate_grid_json, captured=false, descriptor_json=None, input_files=None, measure_timing=false, no_plan_recovery=false))]
     fn new(
         scenario_json: &str,
         candidate_grid_json: &str,
@@ -228,6 +229,7 @@ impl ApproachEpisode {
         descriptor_json: Option<&str>,
         input_files: Option<Vec<String>>,
         measure_timing: bool,
+        no_plan_recovery: bool,
     ) -> PyResult<Self> {
         let raw_scenario: serde_json::Value = decode(scenario_json)?;
         if raw_scenario
@@ -279,6 +281,16 @@ impl ApproachEpisode {
         );
         configuration.insert("feature_scales".into(), feature_scales());
         configuration.insert("supported_input_version".into(), "flat_earth_90s_v1".into());
+        if let Some(bound) = configuration.get("no_plan_recovery")
+            && bound.as_bool() != Some(no_plan_recovery)
+        {
+            return Err(error(
+                "approach descriptor recovery does not match the episode option",
+            ));
+        }
+        if no_plan_recovery {
+            configuration.insert("no_plan_recovery".into(), true.into());
+        }
         descriptor.validate().map_err(error)?;
 
         let end = ORIGINAL_HORIZON_TICKS;
@@ -315,6 +327,7 @@ impl ApproachEpisode {
             descriptor,
             candidate_grid,
             candidate_grid_version,
+            no_plan_recovery,
             evidence_scope,
             evidence_before,
             fingerprint: Sha256::new(),
@@ -562,19 +575,21 @@ impl ApproachEpisode {
     ) -> PyResult<()> {
         self.maneuver.transition(2, &observation);
         self.handoff = Some(observation.clone());
-        self.controller = Some(
-            ArrivalLandingController::with_explicit_candidates_from_tick(
-                &self.scenario,
-                ArrivalLandingProgram {
-                    arrival: None,
-                    land: true,
-                },
-                self.candidate_grid.clone(),
-                observation.physics_step,
-                self.measurements.is_some(),
-            )
-            .map_err(error)?,
-        );
+        let mut controller = ArrivalLandingController::with_explicit_candidates_from_tick(
+            &self.scenario,
+            ArrivalLandingProgram {
+                arrival: None,
+                land: true,
+            },
+            self.candidate_grid.clone(),
+            observation.physics_step,
+            self.measurements.is_some(),
+        )
+        .map_err(error)?;
+        if self.no_plan_recovery {
+            controller.enable_no_plan_recovery().map_err(error)?;
+        }
+        self.controller = Some(controller);
         while self.live()?.stop().is_none() {
             py.check_signals()?;
             let available = work_limit.saturating_sub(self.work_used());
@@ -1073,6 +1088,7 @@ mod tests {
             Some(&descriptor_for(EXPLICIT_GRID_VERSION)),
             None,
             false,
+            false,
         )
         .unwrap()
     }
@@ -1162,6 +1178,7 @@ mod tests {
                 false,
                 Some(&descriptor_for(EXPLICIT_GRID_VERSION)),
                 None,
+                false,
                 false,
             )
             .is_err()
@@ -1357,6 +1374,7 @@ mod tests {
             Some(&custom_descriptor),
             None,
             false,
+            false,
         )
         .unwrap();
         Python::attach(|py| {
@@ -1461,6 +1479,7 @@ mod tests {
             true,
             Some(&descriptor),
             None,
+            false,
             false,
         )
         .unwrap();

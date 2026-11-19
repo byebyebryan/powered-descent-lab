@@ -10,6 +10,9 @@ use pd_core::{
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
+mod no_plan_recovery;
+use no_plan_recovery::{NoPlanRecoveryFeedback, RecoveryPhase};
+
 const RESIDUAL_TICKS: u64 = 4;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -915,6 +918,8 @@ pub struct LandingSearchFeedback {
     pub chosen_horizontal_braking_bias: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen_candidate_index: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_plan_recovery: Option<Box<NoPlanRecoveryFeedback>>,
 }
 
 pub struct ArrivalLandingController {
@@ -938,6 +943,7 @@ pub struct ArrivalLandingController {
     explicit_recovery: bool,
     measure_timing: bool,
     selection_wall_ns: Option<u64>,
+    no_plan_recovery: RecoveryPhase,
 }
 
 impl ArrivalLandingController {
@@ -972,6 +978,7 @@ impl ArrivalLandingController {
             explicit_recovery: false,
             measure_timing: false,
             selection_wall_ns: None,
+            no_plan_recovery: RecoveryPhase::Disabled,
         })
     }
 
@@ -1581,6 +1588,10 @@ impl ArrivalLandingController {
         {
             return Err("closed or stale composition observation".into());
         }
+        let forecast_ceiling = self
+            .selection
+            .forecast_steps
+            .saturating_add(remaining_forecast_work);
         if self.next_tick == 0
             && let Some(arrival) = &mut self.arrival
         {
@@ -1599,6 +1610,18 @@ impl ArrivalLandingController {
             }
         }
         if self.program.land && self.selection.selection_observation.is_none() {
+            if matches!(self.no_plan_recovery, RecoveryPhase::Armed)
+                && self
+                    .state_at(o)?
+                    .contact_diagnostics(&self.ctx)
+                    .classification
+                    != ContactClassification::None
+            {
+                self.closed = true;
+                return Err(
+                    "NoPlan recovery requires an airborne observation before contact".into(),
+                );
+            }
             let started = self.measure_timing.then(Instant::now);
             let result = self.select(o, remaining_forecast_work);
             self.selection_wall_ns = started.map(|t| t.elapsed().as_nanos() as u64);
@@ -1607,6 +1630,19 @@ impl ArrivalLandingController {
                     self.closed = true;
                 }
                 return Err(error);
+            }
+        }
+        if self.selection.no_plan && !matches!(self.no_plan_recovery, RecoveryPhase::Disabled) {
+            match self.recovery_frame(o, forecast_ceiling) {
+                Ok(Some(frame)) => {
+                    self.next_tick += 2;
+                    return Ok(frame);
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    self.closed = true;
+                    return Err(error);
+                }
             }
         }
         if self.burn_start == Some(o.physics_step) {
@@ -1677,6 +1713,9 @@ impl ArrivalLandingController {
         }
         if let Some(arrival) = &mut self.arrival {
             arrival.native_end(o);
+        }
+        if let Some(recovery) = self.selection.no_plan_recovery.as_mut() {
+            recovery.native_end = Some(end.clone());
         }
         if let Some(landing) = &mut self.landing {
             landing.native_end(end)?;

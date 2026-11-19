@@ -69,3 +69,21 @@ rtk proxy python3 -B experiments/coast-ignite/timing_analysis.py \
 The development maps and outcome-selected diagnostics are exposed inputs, not
 fresh reliability confirmation. Best observed grid points are hindsight
 comparators and do not become a deployed policy or training labels.
+
+## Deterministic Poly recovery
+
+For flat airborne comparison runs, pass `no_plan_recovery=True` when creating
+an `ApproachEpisode` or a landing-only `ArrivalEpisode` with
+`timing_selection="explicit_candidate_grid_v3"`. The same option applies
+to direct Poly and to approaches that run a policy before handing off to Poly.
+
+The option preserves an accepted initial Poly plan. When the completed search
+finds no plan, the controller can brake and retry from the resulting live
+state or protect vertical clearance through the episode deadline. Recovery
+uses the original plant, explicit landing bank and work limits. A protected
+flight at the deadline is still a missed pad landing.
+
+The episode descriptor records the option when enabled. When recovery runs,
+`landing_search.no_plan_recovery` records the initial no-plan search and the
+recovery decisions. The original handoff and a later retry are separate
+observations. Omitting the option reproduces the historical behavior.

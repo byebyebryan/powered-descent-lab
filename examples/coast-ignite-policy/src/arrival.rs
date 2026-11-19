@@ -201,6 +201,7 @@ pub struct ArrivalEpisode {
     minimum_fuel_timing: bool,
     extended_timing_bank: bool,
     recovery_timing: bool,
+    no_plan_recovery: bool,
     explicit_timing_selection: Option<String>,
     candidate_grid: Option<Vec<LandingCandidateV3>>,
     measurements: Option<ExecutionMeasurements>,
@@ -210,7 +211,7 @@ pub struct ArrivalEpisode {
 impl ArrivalEpisode {
     #[new]
     #[allow(clippy::too_many_arguments)] // Preserve the existing Python argument order.
-    #[pyo3(signature=(scenario_json, program_json, captured=false, descriptor_json=None, input_files=None, actuation_profile=None, witness_recipe_json=None, timing_selection=None, measure_timing=false, candidate_grid_json=None))]
+    #[pyo3(signature=(scenario_json, program_json, captured=false, descriptor_json=None, input_files=None, actuation_profile=None, witness_recipe_json=None, timing_selection=None, measure_timing=false, candidate_grid_json=None, no_plan_recovery=false))]
     fn new(
         scenario_json: &str,
         program_json: &str,
@@ -222,6 +223,7 @@ impl ArrivalEpisode {
         timing_selection: Option<&str>,
         measure_timing: bool,
         candidate_grid_json: Option<&str>,
+        no_plan_recovery: bool,
     ) -> PyResult<Self> {
         let scenario: ScenarioSpec = decode(scenario_json)?;
         let program: ArrivalLandingProgram = decode(program_json)?;
@@ -252,6 +254,16 @@ impl ArrivalEpisode {
         if explicit_timing_selection.is_some() != candidate_grid.is_some() {
             return Err(error(
                 "explicit timing selection and candidate_grid_json must be supplied together",
+            ));
+        }
+        if no_plan_recovery
+            && (explicit_timing_selection.as_deref() != Some("explicit_candidate_grid_v3")
+                || program.arrival.is_some()
+                || !program.land
+                || recipe.is_some())
+        {
+            return Err(error(
+                "NoPlan recovery requires a landing-only explicit candidate program",
             ));
         }
         if explicit_timing_selection.is_some() && recipe.is_some() {
@@ -336,6 +348,9 @@ impl ArrivalEpisode {
         if measure_timing && let Executor::Guidance(c) = &mut controller {
             c.enable_timing_measurement().map_err(error)?;
         }
+        if no_plan_recovery && let Executor::Guidance(c) = &mut controller {
+            c.enable_no_plan_recovery().map_err(error)?;
+        }
         let mut descriptor =
             descriptor_json
                 .map(decode)
@@ -373,6 +388,20 @@ impl ArrivalEpisode {
                 serde_json::to_value(candidate_grid.as_ref().unwrap()).map_err(error)?,
             );
         }
+        if let Some(bound) = descriptor.configuration.get("no_plan_recovery")
+            && bound.as_bool() != Some(no_plan_recovery)
+        {
+            return Err(error(
+                "arrival descriptor recovery does not match the episode option",
+            ));
+        }
+        if no_plan_recovery {
+            descriptor
+                .configuration
+                .as_object_mut()
+                .ok_or_else(|| error("recovery descriptor configuration must be an object"))?
+                .insert("no_plan_recovery".into(), true.into());
+        }
         descriptor.validate().map_err(error)?;
         let end = (scenario.sim.max_time_s * 120.0).floor() as u64;
         let episode = Episode::reset(
@@ -407,6 +436,7 @@ impl ArrivalEpisode {
             minimum_fuel_timing,
             extended_timing_bank,
             recovery_timing,
+            no_plan_recovery,
             explicit_timing_selection,
             candidate_grid,
             measurements: measure_timing.then(ExecutionMeasurements::default),
@@ -421,9 +451,11 @@ impl ArrivalEpisode {
             py.check_signals()?;
             let o = self.live()?.observation();
             let used = o.physics_step + self.controller.work_steps();
-            // One kernel update is bounded by its finite candidate bank and
-            // 12-second rollouts. Reserve two million steps before entering it.
-            if work_limit.saturating_sub(used) < 2_000_002 {
+            // Preserve the legacy arrival-kernel reservation. The opt-in path
+            // is landing-only and charges every forecast against the remaining
+            // allowance passed to the controller.
+            let reservation = if self.no_plan_recovery { 2 } else { 2_000_002 };
+            if work_limit.saturating_sub(used) < reservation {
                 return Err(error("insufficient per-update work reservation"));
             }
             let frame_started = self.measurements.as_ref().map(|_| Instant::now());
@@ -576,6 +608,9 @@ impl ArrivalEpisode {
             .map_err(error)?;
         info["feedback"] = serde_json::to_value(self.controller.feedback()).map_err(error)?;
         info["arrival"] = self.controller.arrival();
+        if self.no_plan_recovery {
+            info["landing_search"] = self.controller.landing_search();
+        }
         Ok((result, info))
     }
 }
@@ -622,6 +657,7 @@ mod explicit_timing_tests {
             Some("explicit_candidate_grid_v3"),
             false,
             Some(&candidate_grid_json),
+            false,
         )
         .unwrap();
         assert_eq!(
@@ -665,6 +701,7 @@ mod explicit_timing_tests {
                 Some("explicit_candidate_grid_v3"),
                 false,
                 None,
+                false,
             )
             .is_err()
         );
@@ -680,6 +717,7 @@ mod explicit_timing_tests {
                 Some("minimum_fuel_grid_v1"),
                 false,
                 Some(grid),
+                false,
             )
             .is_err()
         );

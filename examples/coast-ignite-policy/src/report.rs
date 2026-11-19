@@ -47,12 +47,19 @@ struct LoadedCapture {
 /// In particular, an unstarted burn's coast-to-impact is not a failed burn.
 fn landing_execution(info: &serde_json::Value) -> Option<&'static str> {
     let search = info.get("landing_search")?;
+    let recovered = search
+        .get("no_plan_recovery")
+        .is_some_and(|value| !value.is_null());
     if search.get("activation").is_some_and(|v| !v.is_null()) {
-        return Some(if info["native_success"] == true {
-            "Landing burn activated"
-        } else {
-            "Landing burn activated; landing failed"
+        return Some(match (recovered, info["native_success"] == true) {
+            (true, true) => "Recovery led to a verified pad landing",
+            (true, false) => "Recovery led to a landing burn; landing failed",
+            (false, true) => "Landing burn activated",
+            (false, false) => "Landing burn activated; landing failed",
         });
+    }
+    if recovered {
+        return Some("Recovery attempted; no landing burn activated");
     }
     if search["no_plan"] == true {
         return Some(if info.get("arrival").is_some_and(|v| !v.is_null()) {
