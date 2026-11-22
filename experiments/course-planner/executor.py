@@ -126,6 +126,8 @@ def comparable(direct, candidate):
 
 class Executor:
     def __init__(self, runtime):
+        if not __debug__:
+            raise RuntimeError("flight replay assertions must be enabled")
         self.runtime = Path(runtime).resolve(strict=True)
         self.native = native_module(self.runtime)
         self.identity = json.loads(self.native.source_identity_json())
@@ -203,7 +205,7 @@ class Executor:
         request, choice = outcome["request"], outcome["chosen"]
         config = dict(action=action, request=request, selected_endpoint=choice["endpoint_id"] if choice else None,
                       input_hashes=inputs)
-        with TemporaryDirectory(prefix="pd-course-planner-capture-", dir="/dev/shm") as tmp:
+        with TemporaryDirectory(prefix="pd-course-planner-capture-") as tmp:
             captured = Path(tmp) / "flight"
             ep = self.fly(path, request, choice, config=config, input_paths=list(inputs))
             receipt = json.loads(ep.save_capture(str(captured)))
@@ -254,4 +256,3 @@ class Executor:
                 for item in sorted(captured.iterdir()):
                     tar.add(item, arcname=item.name)
         return dict(proof, archive=str(archive), archive_sha256=digest(archive))
-

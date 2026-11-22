@@ -2,6 +2,7 @@
 from hashlib import sha256
 import json
 import math
+from operator import index as integer_index
 from pathlib import Path
 import struct
 import tarfile
@@ -12,6 +13,18 @@ from seq_policy import SEQUENTIAL_ACTIONS
 
 LIMIT = 24_000_000
 PLANNER_TICKS = 60
+
+
+def checked_action_index(value):
+    if isinstance(value, bool):
+        raise ValueError("policy selected an invalid high-level request index")
+    try:
+        value = integer_index(value)
+    except TypeError as error:
+        raise ValueError("policy selected an invalid high-level request index") from error
+    if not 0 <= value < len(SEQUENTIAL_ACTIONS):
+        raise ValueError("policy selected an invalid high-level request index")
+    return value
 
 
 def projected_crossing(state):
@@ -117,6 +130,7 @@ def drive(ex, cell, offset, decide, *, files=(), capture_dir=None, single_decisi
         mask = [not single_decision_baseline, True, correction, correction, correction]
         x = observation_features(state, cell["direction"], used, rejected)
         action_index, logp, value = decide(state, x, mask)
+        action_index = checked_action_index(action_index)
         if not mask[action_index]:
             raise ValueError("policy selected an unavailable high-level request")
         action = SEQUENTIAL_ACTIONS[action_index]
@@ -181,7 +195,7 @@ def verify_capture(path, ex, inputs, receipt, ev, info, outcome):
 
 
 def seal(ex, cell, offset, decide, expected, files, archive, *, single_decision_baseline=False):
-    with TemporaryDirectory(prefix="pd-sequential-replay-",dir="/dev/shm") as scratch:
+    with TemporaryDirectory(prefix="pd-sequential-replay-") as scratch:
         name = Path(scratch)/"flight"
         outcome, trace = drive(ex,cell,offset,decide,files=files,capture_dir=name,
                                single_decision_baseline=single_decision_baseline)

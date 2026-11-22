@@ -106,6 +106,14 @@ focused study now reads each capture once for camera and speed ranges before
 rendering its detail view. The two published editions above retain their
 original evidence and presentation.
 
+The wrap-up passed all 19 repository development checks and all 31
+course-planner Python tests. A read-only audit rehashed the 23 comparison
+inputs, both outcome tables, all 816 archives and the 187 files in the
+repaired runtime's source ledger. The eight rows above were reconciled against
+the saved cohort results. The 2,448 neutral replay passes belong to the
+original comparison. The two Mission 68 regression captures above are the
+flights rechecked during this wrap-up.
+
 ### Earlier experiments and decisions
 
 Each key below names a specific retained directory under the same evidence root. The native version, population, proof level and denominators belong to each run. The earlier failed calibration and interrupted output roots remain historical records.
