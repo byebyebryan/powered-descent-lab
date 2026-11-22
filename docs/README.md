@@ -36,6 +36,8 @@ It records the controller repair, all six frozen policies against repaired direc
 Poly, earlier experiments and their learning value, retained evidence and report
 editions. The [next airborne RL pass](roadmap.md#next-airborne-rl-pass) proposes
 a fresh test of request selection before another training allocation.
+The [research decision](airborne_and_transfer_research.md) records the comparison
+behind this test and the proposed first flat pad-to-pad launch experiment.
 
 ## Current controller checkpoint
 
