@@ -133,18 +133,18 @@
     const full=sourceLabel(field),label=compact?(compactLabels[field.key]||field.label):field.label;
     return `<th scope="col" title="${escape(full)}" aria-label="${escape(full)}">${escape(label)}${field.unit?` · ${escape(field.unit)}`:''}</th>`;
   };
-  const previewHtml=(side,viewMode,data,detailHref)=>{
+  const previewHtml=(side,detailHref,previewSuffix)=>{
     if (!side.attempt?.preview) return `<span class="mission-preview mission-preview-unavailable">${side.outcome==='unsupported'?'No flight recorded for unsupported input.':'Preview unavailable in this saved projection.'}</span>`;
-    let path=side.attempt.preview;
-    if(viewMode==='single'&&globalThis.PdComparisonReviewData?.single_preview_suffix)path=path.replace(/\.svg$/,PdComparisonReviewData.single_preview_suffix);
+    const original=side.attempt.preview;
+    const path=previewSuffix?original.replace(/\.svg$/,previewSuffix):original;
     const image=`<img class="mission-preview-image" data-preview-src="${escape(path)}" width="156" height="92" alt="${escape(side.attempt.caption||side.label)}" decoding="async">`;
     const href=detailHref?.(side.attempt);
     return href?`<a class="run-preview mission-preview" href="${href}" aria-label="Open saved run · ${escape(side.label)}">${image}</a>`:`<span class="run-preview mission-preview">${image}</span>`;
   };
-  const sideCard=(side,viewMode,data,detailHref)=>{
+  const sideCard=(side,viewMode,detailHref,previewSuffix)=>{
     const tag=viewMode==='comparison'?side.key.toUpperCase():'Saved run';
     const accessibleLabel=viewMode==='comparison'?`${tag} · ${side.label}`:`Saved run · ${side.label}`;
-    const preview=previewHtml(side,viewMode,data,detailHref);
+    const preview=previewHtml(side,detailHref,previewSuffix);
     return `<article class="mission-run-card ${viewMode==='comparison'?'series-'+side.key:'series-single'}" data-run-approach="${side.approach}" data-run-outcome="${escape(side.outcome)}"><div class="mission-run-heading"><strong title="${escape(side.label)}" aria-label="${escape(accessibleLabel)}">${tag}</strong></div><div class="mission-run-preview">${preview}</div></article>`;
   };
   const renderRows=(model,fields,{compact=false,overview=false}={})=>{
@@ -215,7 +215,7 @@
   };
   const render=(mission,state,data,study,{detailHref=()=>'',pairHref='',comparisonReview=globalThis.PdComparisonReviewData}={})=>{
     const model=build(mission,state,data,study);
-    const cards=model.sides.map(side=>sideCard(side,model.mode,data,detailHref)).join('');
+    const cards=model.sides.map(side=>sideCard(side,model.mode,detailHref,comparisonReview?.single_preview_suffix)).join('');
     const compact=overviewFields(model);
     const summary=resultLine(model);
     const noOp=model.earlierNoOp?'<p class="mission-earlier-note">Pinned earlier edition: same captures and zero scientific changes; no behavioral improvement is claimed.</p>':'';

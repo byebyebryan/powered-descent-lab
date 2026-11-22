@@ -121,8 +121,11 @@
         const groupControls=`<div class="stratum-controls"><button type="button" data-review-stratum="previous" aria-label="Previous ${unit}"${index<=0?' disabled':''}>Previous group</button><label>Group ${index+1} of ${available.length} · ${unit}<select data-review-stratum-select aria-label="Current mission group">${available.map(b=>`<option value="${esc(b.id)}"${b.id===state.stratum?' selected':''}>${esc(label(b))} · ${bins.get(b.id).length} missions</option>`).join('')}</select></label><button type="button" data-review-stratum="next" aria-label="Next ${unit}"${index>=available.length-1?' disabled':''}>Next group</button></div>`;
         const scope=state.group?`<p class="mission-group-scope">Focused on ${esc(byId.get(state.group)?.label || state.group)}. <button type="button" data-review-scope="clear">Show all matching groups</button></p>`:'';
         const studyContext=study?`<p data-study-tree-context class="study-mini" style="margin:5px 0"></p>`:'';
+        const previewNote=reviewMode==='comparison'&&globalThis.PdComparisonReviewData?.single_preview_suffix
+          ? '<p class="study-mini" style="margin:5px 0" data-preview-scale-note>Each thumbnail has its own scale. Open <strong>Inspect recorded time</strong> for a shared scale.</p>'
+          : '';
         const heading=`<div class="mission-browser-heading"><strong>Mission browsing</strong><button type="button" data-review-tree aria-pressed="${showGroupTree}">${showGroupTree?'Focus current group':'Show group tree'}</button></div>${studyContext}${scope}`;
-        browser.innerHTML=`${heading}${groupControls}${pageControls()}`;
+        browser.innerHTML=`${heading}${previewNote}${groupControls}${pageControls()}`;
         footer.innerHTML=`${groupControls}${pageControls()}`;
       }else{browser.innerHTML='';footer.innerHTML='';}
       const missionRow = mission => {

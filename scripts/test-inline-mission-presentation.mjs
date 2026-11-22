@@ -97,6 +97,17 @@ test('paired typed values stay in run rows and legacy HTML remains a separate di
   assert.match(old.html,/Structured measurements are unavailable/);
 });
 
+test('compact comparisons use each selected run’s individual preview when available',()=>{
+  const data={schema_version:1,labels:['Timeout','Landing','Other'],presentation:{schema_version:1,mode:'comparison'}};
+  const m=mission([attempt(0,1,{outcome:'stopped'}),attempt(1,2),attempt(2,3)]);
+  const state={a:'0',b:'1',view:'1'};
+  const options={comparisonReview:{single_preview_suffix:'-single.svg'}};
+  const previewPaths=result=>Array.from(result.html.matchAll(/data-preview-src="([^"]+)"/g),match=>match[1]);
+  assert.deepEqual(previewPaths(render(m,data,state,null,options)),['preview-0-single.svg','preview-1-single.svg']);
+  assert.deepEqual(previewPaths(render(m,data,state)),['preview-0.svg','preview-1.svg']);
+  assert.deepEqual(previewPaths(render(m,{...data,presentation:{schema_version:1,mode:'single'}},state,null,options)),['preview-1-single.svg']);
+});
+
 test('overview keeps at most three short fields while expansion retains all source values and captions',()=>{
   const fullData=[
     value('flight_time','Flight time',12.345678,'s'),

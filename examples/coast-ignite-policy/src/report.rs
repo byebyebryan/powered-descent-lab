@@ -4,7 +4,10 @@ use pd_eval::EpisodeEvaluationV1;
 use pd_report::{batch, campaign_view, detail_view, paired_review::*};
 use pyo3::prelude::*;
 use serde::Deserialize;
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 #[derive(Deserialize)]
 struct Spec {
@@ -34,6 +37,18 @@ struct Row {
     mission_index: Option<u64>,
     #[serde(default)]
     occurrence: usize,
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum MissionIdentity {
+    Grouped {
+        cohort_or_population: String,
+        physical_sha256: String,
+        occurrence: usize,
+    },
+    Individual {
+        row_index: usize,
+    },
 }
 
 struct LoadedCapture {
@@ -117,46 +132,84 @@ fn arrival_goal(info: &serde_json::Value) -> PyResult<Vec<pd_core::Vec2>> {
         .map(|v| v.into_iter().collect())
 }
 
-fn focused_mission_bounds(rows: &[Row]) -> PyResult<BTreeMap<String, [pd_core::Vec2; 2]>> {
-    let mut bounds = BTreeMap::new();
+fn population_group_ids(rows: &[Row]) -> BTreeMap<String, String> {
+    let mut ids = BTreeMap::new();
     for row in rows {
-        let LoadedCapture {
-            evaluation: e,
-            info,
-            ..
-        } = load_capture(row)?;
-        let pd_core::TerrainDefinition::Heightfield { points_m } = &e.scenario.world.terrain;
-        if points_m.iter().any(|p| p.y != points_m[0].y) {
-            return Err(error("flight camera is scoped to flat terrain"));
-        }
-        let ctx = pd_core::RunContext::from_scenario(&e.scenario).map_err(error)?;
-        let b = bounds.entry(e.physical_sha256).or_insert([
-            pd_core::Vec2::new(f64::INFINITY, f64::INFINITY),
-            pd_core::Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY),
-        ]);
-        let mut include = |p: pd_core::Vec2| {
-            b[0].x = b[0].x.min(p.x);
-            b[0].y = b[0].y.min(p.y);
-            b[1].x = b[1].x.max(p.x);
-            b[1].y = b[1].y.max(p.y);
-        };
-        include(e.scenario.initial_state.position_m);
-        for sample in &e.execution.episode.run.samples {
-            include(sample.observation.position_m);
-        }
-        include(pd_core::Vec2::new(
-            ctx.target_pad.center_x_m - ctx.target_pad.half_width_m(),
-            ctx.target_pad.surface_y_m,
-        ));
-        include(pd_core::Vec2::new(
-            ctx.target_pad.center_x_m + ctx.target_pad.half_width_m(),
-            ctx.target_pad.surface_y_m,
-        ));
-        for goal in arrival_goal(&info)? {
-            include(goal);
+        if !ids.contains_key(&row.population) {
+            ids.insert(row.population.clone(), format!("population-{}", ids.len()));
         }
     }
-    Ok(bounds)
+    ids
+}
+
+fn mission_identity(
+    grouped: bool,
+    row: &Row,
+    group: &str,
+    physical_sha256: &str,
+    row_index: usize,
+) -> MissionIdentity {
+    if grouped {
+        MissionIdentity::Grouped {
+            cohort_or_population: row.cohort.clone().unwrap_or_else(|| group.to_owned()),
+            physical_sha256: physical_sha256.to_owned(),
+            occurrence: row.occurrence,
+        }
+    } else {
+        MissionIdentity::Individual { row_index }
+    }
+}
+
+fn include_focused_bounds(
+    bounds: &mut BTreeMap<MissionIdentity, [pd_core::Vec2; 2]>,
+    identity: MissionIdentity,
+    positions: impl IntoIterator<Item = pd_core::Vec2>,
+) {
+    let b = bounds.entry(identity).or_insert([
+        pd_core::Vec2::new(f64::INFINITY, f64::INFINITY),
+        pd_core::Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY),
+    ]);
+    for p in positions {
+        b[0].x = b[0].x.min(p.x);
+        b[0].y = b[0].y.min(p.y);
+        b[1].x = b[1].x.max(p.x);
+        b[1].y = b[1].y.max(p.y);
+    }
+}
+
+fn include_flight_bounds(
+    bounds: &mut BTreeMap<MissionIdentity, [pd_core::Vec2; 2]>,
+    identity: MissionIdentity,
+    e: &EpisodeEvaluationV1,
+    info: &serde_json::Value,
+) -> PyResult<()> {
+    let pd_core::TerrainDefinition::Heightfield { points_m } = &e.scenario.world.terrain;
+    if points_m.iter().any(|p| p.y != points_m[0].y) {
+        return Err(error("flight camera is scoped to flat terrain"));
+    }
+    let ctx = pd_core::RunContext::from_scenario(&e.scenario).map_err(error)?;
+    let positions = std::iter::once(e.scenario.initial_state.position_m)
+        .chain(
+            e.execution
+                .episode
+                .run
+                .samples
+                .iter()
+                .map(|sample| sample.observation.position_m),
+        )
+        .chain([
+            pd_core::Vec2::new(
+                ctx.target_pad.center_x_m - ctx.target_pad.half_width_m(),
+                ctx.target_pad.surface_y_m,
+            ),
+            pd_core::Vec2::new(
+                ctx.target_pad.center_x_m + ctx.target_pad.half_width_m(),
+                ctx.target_pad.surface_y_m,
+            ),
+        ])
+        .chain(arrival_goal(info)?);
+    include_focused_bounds(bounds, identity, positions);
+    Ok(())
 }
 
 #[pyfunction]
@@ -191,8 +244,8 @@ pub fn render_report(spec_json: &str, output: &str) -> PyResult<()> {
             },
         }),
     };
-    let mut groups: BTreeMap<String, String> = BTreeMap::new();
-    let mut mission_ids: BTreeMap<(String, String, usize), usize> = BTreeMap::new();
+    let mut registered_populations = BTreeSet::new();
+    let mut mission_ids: BTreeMap<MissionIdentity, usize> = BTreeMap::new();
     if let Some(study) = &spec.study {
         if !study.observations.is_empty() {
             return Err(error("study observations must be bound from captures"));
@@ -207,28 +260,33 @@ pub fn render_report(spec_json: &str, output: &str) -> PyResult<()> {
         }
     }
     let max_bytes = spec.max_bytes.unwrap_or(4 * 1024 * 1024 * 1024);
-    let preview_bounds = if spec.focus_flat {
-        focused_mission_bounds(&spec.rows)?
-    } else {
-        BTreeMap::new()
-    };
+    let population_groups = population_group_ids(&spec.rows);
+    let mut preview_bounds = BTreeMap::new();
     let mut speed_domains: BTreeMap<String, f64> = BTreeMap::new();
-    if spec.study.is_some() {
-        for row in &spec.rows {
+    if spec.focus_flat || spec.study.is_some() {
+        for (index, row) in spec.rows.iter().enumerate() {
             let capture = load_capture(row)?;
-            let max = capture
-                .evaluation
-                .execution
-                .episode
-                .run
-                .samples
-                .iter()
-                .map(|s| s.observation.velocity_mps.length())
-                .fold(1.0_f64, f64::max);
-            speed_domains
-                .entry(capture.evaluation.physical_sha256)
-                .and_modify(|v| *v = v.max(max))
-                .or_insert(max);
+            let e = &capture.evaluation;
+            if spec.focus_flat {
+                let group = &population_groups[&row.population];
+                let identity =
+                    mission_identity(spec.grouped, row, group, &e.physical_sha256, index);
+                include_flight_bounds(&mut preview_bounds, identity, e, &capture.info)?;
+            }
+            if spec.study.is_some() {
+                let max = e
+                    .execution
+                    .episode
+                    .run
+                    .samples
+                    .iter()
+                    .map(|sample| sample.observation.velocity_mps.length())
+                    .fold(1.0_f64, f64::max);
+                speed_domains
+                    .entry(e.physical_sha256.clone())
+                    .and_modify(|v| *v = v.max(max))
+                    .or_insert(max);
+            }
         }
     }
     let mut written_bytes = 0_u64;
@@ -240,39 +298,27 @@ pub fn render_report(spec_json: &str, output: &str) -> PyResult<()> {
             proof,
             hash,
         } = load_capture(row)?;
-        let group = if let Some(g) = groups.get(&row.population) {
-            g.clone()
-        } else {
-            let g = format!("population-{}", groups.len());
+        let group = population_groups[&row.population].clone();
+        if registered_populations.insert(row.population.as_str()) {
             review.branches.push(MissionBranchV1 {
-                id: g.clone(),
+                id: group.clone(),
                 parent: None,
                 label: row.population.clone(),
                 depth: 0,
                 kind: "family".into(),
             });
             review.groups.push(PairedGroupV1 {
-                id: g.clone(),
+                id: group.clone(),
                 label: row.population.clone(),
-                branch: g.clone(),
+                branch: group.clone(),
                 direction: 0,
                 direction_unavailable: false,
             });
-            groups.insert(row.population.clone(), g.clone());
-            g
-        };
-        let mission_index = if spec.grouped {
-            let next = review.missions.len();
-            *mission_ids
-                .entry((
-                    row.cohort.clone().unwrap_or_else(|| group.clone()),
-                    e.physical_sha256.clone(),
-                    row.occurrence,
-                ))
-                .or_insert(next)
-        } else {
-            index
-        };
+        }
+        let identity = mission_identity(spec.grouped, row, &group, &e.physical_sha256, index);
+        let mission_index = *mission_ids
+            .entry(identity.clone())
+            .or_insert(review.missions.len());
         let approach = if let Some(study) = &spec.study {
             study
                 .variants
@@ -367,7 +413,7 @@ pub fn render_report(spec_json: &str, output: &str) -> PyResult<()> {
             reference,
         )
         .map_err(error)?;
-        let svg = if let Some(bounds) = preview_bounds.get(&e.physical_sha256) {
+        let svg = if let Some(bounds) = preview_bounds.get(&identity) {
             pd_report::build_saved_flight_preview_svg_in_flight_frame(
                 &e.scenario,
                 Some(manifest),
@@ -751,8 +797,24 @@ pub fn render_report(spec_json: &str, output: &str) -> PyResult<()> {
 
 #[cfg(test)]
 mod execution_tests {
-    use super::landing_execution;
+    use super::{
+        MissionIdentity, Row, include_focused_bounds, landing_execution, mission_identity,
+        population_group_ids,
+    };
     use serde_json::json;
+
+    fn row(population: &str, label: &str, cohort: Option<&str>, occurrence: usize) -> Row {
+        Row {
+            capture: String::new(),
+            population: population.into(),
+            label: label.into(),
+            context_html: None,
+            cohort: cohort.map(str::to_owned),
+            variant: None,
+            mission_index: None,
+            occurrence,
+        }
+    }
 
     #[test]
     fn distinguishes_rejection_coast_and_activated_failure() {
@@ -776,5 +838,84 @@ mod execution_tests {
         info["native_success"] = json!(true);
         assert_eq!(landing_execution(&info), Some("Landing burn activated"));
         assert_eq!(landing_execution(&json!({})), None);
+    }
+
+    #[test]
+    fn grouped_focus_bounds_share_strategies_and_separate_occurrences() {
+        let early = row("pilot", "early", Some("arc"), 4);
+        let late = row("pilot-late", "late", Some("arc"), 4);
+        let next_occurrence = row("pilot", "early", Some("arc"), 5);
+        let group = "population-0";
+        let early_id = mission_identity(true, &early, group, "same-input", 0);
+        let late_id = mission_identity(true, &late, "population-1", "same-input", 1);
+        let next_id = mission_identity(true, &next_occurrence, group, "same-input", 2);
+        let different_input_id = mission_identity(true, &early, group, "other-input", 3);
+        let mut bounds = std::collections::BTreeMap::new();
+
+        include_focused_bounds(
+            &mut bounds,
+            early_id.clone(),
+            [
+                pd_core::Vec2::new(-60.0, 80.0),
+                pd_core::Vec2::new(10.0, 20.0),
+            ],
+        );
+        include_focused_bounds(&mut bounds, late_id, [pd_core::Vec2::new(-25.0, 120.0)]);
+        include_focused_bounds(
+            &mut bounds,
+            next_id.clone(),
+            [pd_core::Vec2::new(900.0, 700.0)],
+        );
+        include_focused_bounds(
+            &mut bounds,
+            different_input_id.clone(),
+            [pd_core::Vec2::new(-900.0, -700.0)],
+        );
+
+        assert_eq!(bounds.len(), 3);
+        assert_eq!(
+            bounds[&early_id],
+            [
+                pd_core::Vec2::new(-60.0, 20.0),
+                pd_core::Vec2::new(10.0, 120.0)
+            ]
+        );
+        assert_eq!(
+            bounds[&next_id],
+            [
+                pd_core::Vec2::new(900.0, 700.0),
+                pd_core::Vec2::new(900.0, 700.0)
+            ]
+        );
+        assert_eq!(
+            bounds[&different_input_id],
+            [
+                pd_core::Vec2::new(-900.0, -700.0),
+                pd_core::Vec2::new(-900.0, -700.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn ungrouped_focus_bounds_are_individual_and_population_fallback_is_scoped() {
+        let first = row("population-a", "first", None, 0);
+        let second = row("population-b", "second", None, 0);
+        let population_groups = population_group_ids(&[first, second]);
+        assert_eq!(population_groups["population-a"], "population-0");
+        assert_eq!(population_groups["population-b"], "population-1");
+
+        let first = row("population-a", "first", None, 0);
+        let second = row("population-b", "second", None, 0);
+        let first_id = mission_identity(false, &first, "population-0", "same-input", 0);
+        let second_id = mission_identity(false, &second, "population-1", "same-input", 1);
+        assert_ne!(first_id, second_id);
+        assert!(matches!(
+            first_id,
+            MissionIdentity::Individual { row_index: 0 }
+        ));
+
+        let first_grouped = mission_identity(true, &first, "population-0", "same-input", 0);
+        let second_grouped = mission_identity(true, &second, "population-1", "same-input", 1);
+        assert_ne!(first_grouped, second_grouped);
     }
 }
