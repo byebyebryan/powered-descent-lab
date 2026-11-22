@@ -1,4 +1,7 @@
 //! Native 2 Hz approach decisions over the unchanged Poly landing selector.
+mod course;
+mod sequential;
+
 use super::*;
 use pd_control::maneuver::{ArrivalLandingController, ArrivalLandingProgram, LandingCandidateV3};
 use pd_core::{BoundedRunStopCauseV1, Command, EvaluationGoal};
@@ -208,6 +211,10 @@ pub struct ApproachEpisode {
     started: Instant,
     native_success: bool,
     live_steps: u64,
+    course_forecast_steps: u64,
+    course: Option<course::Receipt>,
+    sequential: Option<sequential::Session>,
+    course_catalog: Option<course::Catalog>,
     last_observation: Observation,
     last_stop: Option<BoundedRunStopCauseV1>,
     work_limit: Option<u64>,
@@ -334,6 +341,10 @@ impl ApproachEpisode {
             started: Instant::now(),
             native_success: false,
             live_steps: 0,
+            course_forecast_steps: 0,
+            course: None,
+            sequential: None,
+            course_catalog: None,
             last_observation,
             last_stop: None,
             work_limit: None,
@@ -376,6 +387,11 @@ impl ApproachEpisode {
         }
         if self.finished || self.episode.is_none() || self.live()?.stop().is_some() {
             return Err(error("episode has no further policy decision"));
+        }
+        if self.sequential.is_some() {
+            return Err(error(
+                "sequential sessions require sequential planner actions",
+            ));
         }
         if action > 2 {
             return Err(error(
@@ -438,6 +454,113 @@ impl ApproachEpisode {
                 ))
             }
         }
+    }
+
+    #[staticmethod]
+    fn scripted_candidate_grid_json() -> PyResult<String> {
+        json(&scripted_braking_grid())
+    }
+
+    fn course_endpoints_v2(
+        &mut self,
+        py: Python<'_>,
+        request_json: &str,
+        bank_id: &str,
+        cumulative_work_limit: u64,
+    ) -> PyResult<String> {
+        self.bind_course_catalog(py, request_json, bank_id, cumulative_work_limit)?;
+        json(&self.course_catalog)
+    }
+
+    fn run_course_endpoint_v2(
+        &mut self,
+        py: Python<'_>,
+        request_json: &str,
+        bank_id: &str,
+        endpoint_id: &str,
+        cumulative_work_limit: u64,
+    ) -> PyResult<(Vec<f64>, f64, bool, String)> {
+        self.execute_bound_endpoint(
+            py,
+            request_json,
+            bank_id,
+            endpoint_id,
+            cumulative_work_limit,
+        )
+    }
+
+    #[pyo3(signature=(start_tick, work_limit, single_decision_baseline=false))]
+    fn sequential_start(
+        &mut self,
+        py: Python<'_>,
+        start_tick: u64,
+        work_limit: u64,
+        single_decision_baseline: bool,
+    ) -> PyResult<String> {
+        self.start_sequential(py, start_tick, work_limit, single_decision_baseline)
+    }
+
+    fn sequential_wait(&mut self, py: Python<'_>, work_limit: u64) -> PyResult<String> {
+        self.sequential_action(py, "wait", None, work_limit)
+    }
+
+    fn sequential_commit(&mut self, py: Python<'_>, work_limit: u64) -> PyResult<String> {
+        self.sequential_action(py, "commit", None, work_limit)
+    }
+
+    fn sequential_decline_and_commit(
+        &mut self,
+        py: Python<'_>,
+        work_limit: u64,
+    ) -> PyResult<String> {
+        self.sequential_action(py, "decline_and_commit", None, work_limit)
+    }
+
+    fn sequential_catalog(
+        &mut self,
+        py: Python<'_>,
+        request_json: &str,
+        bank_id: &str,
+        work_limit: u64,
+    ) -> PyResult<String> {
+        self.open_request(py, request_json, bank_id, work_limit)
+    }
+
+    #[pyo3(signature = (endpoint_id, work_limit))]
+    fn sequential_preview(
+        &mut self,
+        py: Python<'_>,
+        endpoint_id: Option<&str>,
+        work_limit: u64,
+    ) -> PyResult<String> {
+        self.preview_request(py, endpoint_id, work_limit)
+    }
+
+    fn sequential_apply(
+        &mut self,
+        py: Python<'_>,
+        endpoint_id: &str,
+        work_limit: u64,
+    ) -> PyResult<String> {
+        self.sequential_action(py, "apply", Some(endpoint_id), work_limit)
+    }
+
+    fn sequential_reject(&mut self, py: Python<'_>, work_limit: u64) -> PyResult<String> {
+        self.sequential_action(py, "reject", None, work_limit)
+    }
+
+    fn finish_course_preview_json(&mut self) -> PyResult<String> {
+        if self.evidence_scope.is_none() {
+            return Err(error("course preview metrics require a Captured episode"));
+        }
+        let (result, info) = self.finish()?;
+        let capture = result
+            .capture
+            .as_ref()
+            .ok_or_else(|| error("missing course preview capture"))?;
+        let ctx = pd_core::RunContext::from_scenario(&self.scenario).map_err(error)?;
+        let geometry = course::preview_geometry(capture, ctx.target_pad.center_x_m)?;
+        json(&serde_json::json!({"summary":result.summary,"info":info,"geometry":geometry}))
     }
 
     fn finish_json(&mut self) -> PyResult<String> {
@@ -531,7 +654,10 @@ impl ApproachEpisode {
     }
 
     fn work_used(&self) -> u64 {
-        self.live_steps.saturating_add(self.forecast_steps())
+        self.live_steps
+            .saturating_add(self.forecast_steps())
+            .saturating_add(self.course_forecast_steps)
+            .saturating_add(self.sequential.as_ref().map_or(0, |s| s.preview_work))
     }
 
     fn forecast_steps(&self) -> u64 {
@@ -656,7 +782,13 @@ impl ApproachEpisode {
         self.fingerprint
             .update(serde_json::to_vec(&frame).map_err(error)?);
         let start_tick = self.last_observation.physics_step;
-        let step_result = self.episode.as_mut().unwrap().step_frame(frame, None);
+        let episode = self.episode.as_mut().unwrap();
+        let step_result = if let Some(seq) = &mut self.sequential {
+            seq.geometry.command(start_tick, frame.command);
+            episode.step_frame_observing(frame, None, |state| seq.geometry.sample(state))
+        } else {
+            episode.step_frame(frame, None)
+        };
         self.last_observation = self.live()?.observation();
         let advanced = self
             .last_observation
@@ -731,7 +863,7 @@ impl ApproachEpisode {
             .and_then(|controller| controller.feedback());
         let features = features(&self.last_observation, self.end, &self.maneuver);
         let work_used = self.work_used();
-        Ok(serde_json::json!({
+        let mut info = serde_json::json!({
             "schema_version": 1,
             "physics_steps": self.live_steps,
             "forecast_steps": self.forecast_steps(),
@@ -755,7 +887,17 @@ impl ApproachEpisode {
             "descriptor": self.descriptor,
             "feedback": feedback,
             "landing_search": landing_search
-        }))
+        });
+        if self.course.is_some() || self.course_forecast_steps > 0 {
+            info["course"] = serde_json::to_value(&self.course).map_err(error)?;
+            info["course_forecast_steps"] = self.course_forecast_steps.into();
+        }
+        if let Some(seq) = &self.sequential {
+            info["sequential"] = seq.info(&self.last_observation);
+            info["action_version"] = self.descriptor.configuration["action_version"].clone();
+            info["sequential_preview_steps"] = seq.preview_work.into();
+        }
+        Ok(info)
     }
 
     fn finish(&mut self) -> PyResult<(pd_run::EpisodeResultV1, serde_json::Value)> {
@@ -1102,6 +1244,485 @@ mod tests {
                     break;
                 }
                 action = 2;
+            }
+        });
+    }
+
+    #[test]
+    fn catalog_identity_cache_and_forced_preview_bind_the_native_prefix() {
+        let mut sc = retrograde_scenario(40.0, -15.0, 900.0);
+        sc.sim.sample_hz = Some(120);
+        let make = |captured| {
+            ApproachEpisode::new(
+                &json(&sc).unwrap(),
+                &json(&small_grid()).unwrap(),
+                captured,
+                Some(&descriptor_for(EXPLICIT_GRID_VERSION)),
+                None,
+                false,
+                false,
+            )
+            .unwrap()
+        };
+        let req = r#"{"lateral":null,"min_time_gain_s":0.0}"#;
+        let limit = 2_000_000;
+        Python::attach(|py| {
+            let mut e = make(true);
+            let fixed_raw = e.course_endpoints_v2(py, req, "fixed97_v1", limit).unwrap();
+            let c: serde_json::Value = decode(&fixed_raw).unwrap();
+            let searched = e.course_forecast_steps;
+            assert_eq!(c["profiles_evaluated"], 97);
+            assert_eq!(e.last_observation.physics_step, 0);
+            assert_eq!(
+                fixed_raw,
+                e.course_endpoints_v2(py, req, "fixed97_v1", limit).unwrap()
+            );
+            assert_eq!(e.course_forecast_steps, searched);
+            assert!(
+                e.course_endpoints_v2(py, req, "fixed97_plus_retro_v1", limit)
+                    .is_err()
+            );
+            let first = &c["endpoints"][0];
+            assert_eq!(first["status"], "reached");
+            let id = first["endpoint_id"].as_str().unwrap();
+            let (_, _, done, _) = e
+                .run_course_endpoint_v2(py, req, "fixed97_v1", id, limit)
+                .unwrap();
+            assert!(done);
+            assert_eq!(e.course_forecast_steps, searched);
+            let p: serde_json::Value = decode(&e.finish_course_preview_json().unwrap()).unwrap();
+            assert_eq!(
+                p["geometry"]["sample_count"].as_u64().unwrap(),
+                1 + p["geometry"]["physical_steps"].as_u64().unwrap()
+            );
+            assert_eq!(
+                p["info"]["course"]["command_sha256"],
+                first["command_sha256"]
+            );
+            assert_eq!(
+                p["info"]["course"]["actual_handoff"],
+                first["predicted_handoff"]
+            );
+            assert_eq!(p["info"]["course"]["selected_endpoint_id"], id);
+            assert_eq!(p["info"]["course"]["errors"], first["errors"]);
+            assert!(e.finish_course_preview_json().is_err());
+
+            let mut augmented = make(false);
+            let v: serde_json::Value = decode(
+                &augmented
+                    .course_endpoints_v2(py, req, "fixed97_plus_retro_v1", limit)
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(v["profiles_evaluated"], 98);
+            assert_ne!(v["endpoints"][0]["endpoint_id"], id);
+            assert_eq!(v["endpoints"][0]["command_sha256"], first["command_sha256"]);
+            assert!(
+                augmented
+                    .run_course_endpoint_v2(py, req, "fixed97_plus_retro_v1", id, limit)
+                    .is_err()
+            );
+            assert_eq!(augmented.last_observation.physics_step, 0);
+            let retro = v["endpoints"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["profile"]["kind"] == "retrograde" && row["status"] == "reached")
+                .unwrap();
+            assert!(
+                augmented
+                    .run_course_endpoint_v2(
+                        py,
+                        req,
+                        "fixed97_plus_retro_v1",
+                        retro["endpoint_id"].as_str().unwrap(),
+                        limit
+                    )
+                    .unwrap()
+                    .2
+            );
+            assert!(augmented.finish_course_preview_json().is_err());
+            assert!(augmented.finish_json().is_ok());
+
+            let mut fresh = make(true);
+            assert!(
+                fresh
+                    .run_course_endpoint_v2(py, req, "fixed97_v1", id, limit)
+                    .unwrap()
+                    .2
+            );
+            let again: serde_json::Value =
+                decode(&fresh.finish_course_preview_json().unwrap()).unwrap();
+            assert_eq!(again["geometry"], p["geometry"]);
+            assert_eq!(again["info"], p["info"]);
+        });
+    }
+
+    const SEQ_LIMIT: u64 = 20_000_000;
+    const TIME_REQ: &str = r#"{"lateral":null,"min_time_gain_s":0.4}"#;
+    const BANK: &str = "fixed97_plus_retro_v1";
+
+    fn sequential_fixture(captured: bool) -> ApproachEpisode {
+        let mut sc = retrograde_scenario(15.0, -30.0, 850.0);
+        sc.initial_state.position_m.x = -100.0;
+        sc.sim.sample_hz = Some(120);
+        ApproachEpisode::new(
+            &json(&sc).unwrap(),
+            &json(&scripted_braking_grid()).unwrap(),
+            captured,
+            None,
+            None,
+            false,
+            true,
+        )
+        .unwrap()
+    }
+
+    fn admit_test_prefix(
+        py: Python<'_>,
+        e: &mut ApproachEpisode,
+    ) -> (serde_json::Value, serde_json::Value) {
+        let origin = e.last_observation.clone();
+        let c: serde_json::Value =
+            decode(&e.sequential_catalog(py, TIME_REQ, BANK, SEQ_LIMIT).unwrap()).unwrap();
+        let candidate = c["endpoints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["status"] == "reached" && row["fuel_used_kg"].as_f64().unwrap() > 0.0)
+            .min_by(|a, b| {
+                a["fuel_used_kg"]
+                    .as_f64()
+                    .unwrap()
+                    .total_cmp(&b["fuel_used_kg"].as_f64().unwrap())
+                    .then_with(|| a["cutoff_tick"].as_u64().cmp(&b["cutoff_tick"].as_u64()))
+                    .then_with(|| {
+                        a["profile"]["index"]
+                            .as_u64()
+                            .cmp(&b["profile"]["index"].as_u64())
+                    })
+            })
+            .unwrap()
+            .clone();
+        let id = candidate["endpoint_id"].as_str().unwrap();
+        assert!(e.sequential_apply(py, id, SEQ_LIMIT).is_err());
+        assert!(e.sequential_preview(py, Some(id), SEQ_LIMIT).is_err());
+        let work = e.work_used();
+        let comparator: serde_json::Value =
+            decode(&e.sequential_preview(py, None, SEQ_LIMIT).unwrap()).unwrap();
+        assert_eq!(
+            Some(e.work_used() - work),
+            comparator["branch_work"].as_u64()
+        );
+        let before_candidate = e.work_used();
+        let trial: serde_json::Value =
+            decode(&e.sequential_preview(py, Some(id), SEQ_LIMIT).unwrap()).unwrap();
+        assert_eq!(
+            Some(e.work_used() - before_candidate),
+            trial["branch_work"].as_u64()
+        );
+        assert_eq!(e.last_observation, origin);
+        assert_eq!(trial["origin_tick"], origin.physics_step);
+        assert_eq!(trial["handoff"], candidate["predicted_handoff"]);
+        assert_eq!(trial["landed"], true);
+        assert!(e.sequential_reject(py, SEQ_LIMIT).is_err());
+        let applied: serde_json::Value =
+            decode(&e.sequential_apply(py, id, SEQ_LIMIT).unwrap()).unwrap();
+        assert_eq!(applied["observation"], candidate["predicted_handoff"]);
+        assert_eq!(applied["stop"], serde_json::Value::Null);
+        assert!(e.controller.is_none());
+        assert!(e.handoff.is_none());
+        assert!(e.last_observation.physics_step.is_multiple_of(POLICY_TICKS));
+        assert!(e.sequential_catalog(py, TIME_REQ, BANK, SEQ_LIMIT).is_err());
+        (candidate, trial)
+    }
+
+    #[test]
+    fn sequential_zero_tick_direct_and_course_commit_have_legacy_flight_parity() {
+        Python::attach(|py| {
+            for correction in [false, true] {
+                let mut e = sequential_fixture(false);
+                e.sequential_start(py, 0, SEQ_LIMIT, false).unwrap();
+                let mut old = sequential_fixture(true);
+                if correction {
+                    let (candidate, trial) = admit_test_prefix(py, &mut e);
+                    old.run_course_endpoint_v2(
+                        py,
+                        TIME_REQ,
+                        BANK,
+                        candidate["endpoint_id"].as_str().unwrap(),
+                        SEQ_LIMIT,
+                    )
+                    .unwrap();
+                    assert_eq!(trial["physical_steps"], old.last_observation.physics_step);
+                } else {
+                    old.step(py, 2, SEQ_LIMIT).unwrap();
+                }
+                e.sequential_commit(py, SEQ_LIMIT).unwrap();
+                let actual: serde_json::Value = decode(&e.finish_json().unwrap()).unwrap();
+                let original: serde_json::Value =
+                    decode(&old.finish_course_preview_json().unwrap()).unwrap();
+                assert_eq!(actual["summary"], original["summary"]);
+                assert_eq!(
+                    actual["info"]["fingerprint"],
+                    original["info"]["fingerprint"]
+                );
+                assert_eq!(
+                    actual["info"]["sequential"]["geometry"],
+                    original["geometry"]
+                );
+                assert_eq!(actual["info"]["handoff"], original["info"]["handoff"]);
+            }
+        });
+    }
+
+    #[test]
+    fn sequential_offset_course_wait_commit_captures_continuous_clocks_geometry_and_replay() {
+        Python::attach(|py| {
+            let mut production = sequential_fixture(true);
+            production
+                .sequential_start(py, 60, SEQ_LIMIT, false)
+                .unwrap();
+            let mut reference = sequential_fixture(false);
+            reference.sequential_start(py, 0, SEQ_LIMIT, false).unwrap();
+            reference.sequential_wait(py, SEQ_LIMIT).unwrap();
+            assert_eq!(
+                production.physical_json().unwrap(),
+                reference.physical_json().unwrap()
+            );
+            let mut proof = None;
+            for e in [&mut reference, &mut production] {
+                let (candidate, _) = admit_test_prefix(py, e);
+                let cutoff = e.last_observation.clone();
+                let work = e.work_used();
+                e.sequential_wait(py, SEQ_LIMIT).unwrap();
+                assert_eq!(e.work_used() - work, POLICY_TICKS);
+                assert_eq!(
+                    e.last_observation.physics_step,
+                    cutoff.physics_step + POLICY_TICKS
+                );
+                assert_eq!(e.last_observation.fuel_kg, cutoff.fuel_kg);
+                assert_eq!(e.maneuver.held_attitude_rad, Some(cutoff.attitude_rad));
+                let commit_origin = e.last_observation.clone();
+                e.sequential_commit(py, SEQ_LIMIT).unwrap();
+                let info = e.info().unwrap();
+                assert_eq!(
+                    info["course"]["actual_handoff"],
+                    candidate["predicted_handoff"]
+                );
+                assert_eq!(
+                    info["course"]["command_sha256"],
+                    candidate["command_sha256"]
+                );
+                assert_eq!(e.handoff.as_ref(), Some(&commit_origin));
+                if let Some((fingerprint, geometry)) = &proof {
+                    assert_eq!(fingerprint, &info["fingerprint"]);
+                    assert_eq!(geometry, &info["sequential"]["geometry"]);
+                } else {
+                    proof = Some((
+                        info["fingerprint"].clone(),
+                        info["sequential"]["geometry"].clone(),
+                    ));
+                }
+            }
+            let path = std::env::temp_dir().join(format!(
+                "pd-sequential-replay-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            let sealed: serde_json::Value =
+                decode(&production.save_capture(path.to_str().unwrap()).unwrap()).unwrap();
+            assert_eq!(sealed["integrity_passed"], true);
+            assert_eq!(sealed["replay"]["complete_episode_verified"], true);
+            assert_eq!(sealed["replay"]["physical_prefix_verified"], true);
+            assert_eq!(sealed["neutral_replay_passes"], 3);
+            let ev: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(path.join("evaluation.json")).unwrap())
+                    .unwrap();
+            let capture: pd_core::BoundedRunArtifactsV1 =
+                serde_json::from_value(ev["execution"]["episode"].clone()).unwrap();
+            assert_eq!(
+                course::preview_geometry(&capture, 0.0).unwrap(),
+                sealed["info"]["sequential"]["geometry"]
+            );
+            std::fs::remove_dir_all(path).unwrap();
+        });
+    }
+
+    #[test]
+    fn sequential_wait_holds_the_unwrapped_post_correction_attitude_on_both_sides() {
+        Python::attach(|py| {
+            for sign in [1.0, -1.0] {
+                // A turn across the angle seam leaves the live craft at +/-3π/2.
+                let mut sc = retrograde_scenario(
+                    sign * 122.48744033366623,
+                    5.831476799755919,
+                    550.2961512497182,
+                );
+                sc.initial_state.position_m.x = -sign * 1349.4131579403795;
+                sc.sim.sample_hz = Some(120);
+                let mut e = ApproachEpisode::new(
+                    &json(&sc).unwrap(),
+                    &json(&scripted_braking_grid()).unwrap(),
+                    true,
+                    None,
+                    None,
+                    false,
+                    true,
+                )
+                .unwrap();
+                e.sequential_start(py, 0, SEQ_LIMIT, false).unwrap();
+                e.sequential_wait(py, SEQ_LIMIT).unwrap();
+                let request = json(&serde_json::json!({"lateral":{
+                    "center_shift_m":-sign * 13.057441423997444, "half_width_m":25.0
+                }, "min_time_gain_s":0.0}))
+                .unwrap();
+                let catalog: serde_json::Value =
+                    decode(&e.sequential_catalog(py, &request, BANK, SEQ_LIMIT).unwrap()).unwrap();
+                let target = sign * std::f64::consts::FRAC_PI_2;
+                let candidate = catalog["endpoints"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|row| {
+                        row["cutoff_tick"] == 300
+                            && row["profile"]["target_attitude_rad"].as_f64() == Some(target)
+                            && row["profile"]["turn_before_power"] == true
+                            && row["profile"]["throttle_frac"] == 0.5
+                    })
+                    .unwrap();
+                let id = candidate["endpoint_id"].as_str().unwrap();
+                e.sequential_preview(py, None, SEQ_LIMIT).unwrap();
+                e.sequential_preview(py, Some(id), SEQ_LIMIT).unwrap();
+                e.sequential_apply(py, id, SEQ_LIMIT).unwrap();
+                let cutoff = e.last_observation.clone();
+                assert_eq!(cutoff.physics_step, 300);
+                assert_eq!(cutoff.attitude_rad, -3.0 * target);
+                for expected_tick in [360, 420] {
+                    e.sequential_wait(py, SEQ_LIMIT).unwrap();
+                    let held = e.live().unwrap().forecast_origin().1.held_command;
+                    assert_eq!(held.target_attitude_rad, target);
+                    assert_eq!(held.throttle_frac, 0.0);
+                    assert_eq!(e.last_observation.physics_step, expected_tick);
+                    assert_eq!(e.last_observation.attitude_rad, cutoff.attitude_rad);
+                    assert_eq!(e.last_observation.fuel_kg, cutoff.fuel_kg);
+                }
+                e.sequential_commit(py, SEQ_LIMIT).unwrap();
+                let (result, _) = e.finish().unwrap();
+                let capture = result.capture.unwrap();
+                let commands = capture
+                    .run
+                    .actions
+                    .iter()
+                    .filter(|a| (300..420).contains(&a.physics_step));
+                assert_eq!(commands.clone().count(), 60);
+                assert!(
+                    commands
+                        .into_iter()
+                        .all(|a| a.command.target_attitude_rad == target
+                            && a.command.throttle_frac == 0.0)
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn sequential_rejection_advances_once_and_catalog_spans_relative_four_seconds() {
+        Python::attach(|py| {
+            let mut e = sequential_fixture(false);
+            e.sequential_start(py, 540, SEQ_LIMIT, false).unwrap();
+            let req = r#"{"lateral":null,"min_time_gain_s":1000.0}"#;
+            let c: serde_json::Value =
+                decode(&e.sequential_catalog(py, req, BANK, SEQ_LIMIT).unwrap()).unwrap();
+            assert!(
+                c["endpoints"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|r| r["status"] != "reached")
+            );
+            assert!(
+                c["endpoints"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r["cutoff_tick"] == 1020)
+            );
+            assert_eq!(e.last_observation.physics_step, 540);
+            assert!(e.step(py, 2, SEQ_LIMIT).is_err());
+            assert!(e.sequential_wait(py, SEQ_LIMIT).is_err());
+            e.sequential_reject(py, SEQ_LIMIT).unwrap();
+            let info = e.info().unwrap();
+            let row = &info["sequential"]["transitions"][1];
+            assert_eq!(row["action"], "reject");
+            assert_eq!(row["start_tick"], 540);
+            assert_eq!(row["end_tick"], 600);
+            assert_eq!(row["selection"]["request"]["min_time_gain_s"], 1000.0);
+            assert_eq!(e.last_observation.fuel_kg, ORIGINAL_FUEL_KG);
+            assert!(e.course.is_none());
+            assert!(e.sequential_catalog(py, TIME_REQ, BANK, SEQ_LIMIT).is_ok());
+        });
+    }
+
+    #[test]
+    fn sequential_single_decision_comparator_declines_into_same_tick_commit() {
+        Python::attach(|py| {
+            let mut baseline = sequential_fixture(false);
+            let mut direct = sequential_fixture(false);
+            baseline.sequential_start(py, 60, SEQ_LIMIT, true).unwrap();
+            direct.sequential_start(py, 60, SEQ_LIMIT, false).unwrap();
+            let req = r#"{"lateral":null,"min_time_gain_s":1000.0}"#;
+            baseline
+                .sequential_catalog(py, req, BANK, SEQ_LIMIT)
+                .unwrap();
+            direct.sequential_catalog(py, req, BANK, SEQ_LIMIT).unwrap();
+            assert!(direct.sequential_decline_and_commit(py, SEQ_LIMIT).is_err());
+            assert!(baseline.sequential_reject(py, SEQ_LIMIT).is_err());
+            let preview: serde_json::Value =
+                decode(&baseline.sequential_preview(py, None, SEQ_LIMIT).unwrap()).unwrap();
+            baseline
+                .sequential_decline_and_commit(py, SEQ_LIMIT)
+                .unwrap();
+            let info = baseline.info().unwrap();
+            assert_eq!(info["handoff"]["physics_step"], 60);
+            assert_eq!(
+                info["sequential"]["transitions"][1]["action"],
+                "decline_and_commit"
+            );
+            assert_eq!(
+                info["sequential"]["geometry"]["commands_sha256"],
+                preview["commands_sha256"]
+            );
+            assert_eq!(
+                info["sequential"]["geometry"]["physical_steps"],
+                preview["physical_steps"]
+            );
+        });
+    }
+
+    #[test]
+    fn sequential_catalog_and_branch_faults_charge_budget_without_live_advancement() {
+        Python::attach(|py| {
+            for limit in [61, 48_000] {
+                let mut e = sequential_fixture(false);
+                e.sequential_start(py, 60, limit, false).unwrap();
+                let origin = e.last_observation.clone();
+                if limit == 61 {
+                    assert!(e.sequential_catalog(py, TIME_REQ, BANK, limit).is_err());
+                } else {
+                    e.sequential_catalog(py, TIME_REQ, BANK, limit).unwrap();
+                    assert!(e.sequential_preview(py, None, limit).is_err());
+                }
+                let info: serde_json::Value = decode(&e.status_json().unwrap()).unwrap();
+                assert_eq!(info["faulted"], true);
+                assert!(info["fault_reason"].as_str().is_some());
+                assert_eq!(info["physics_steps"], 60);
+                assert!(e.work_used() <= limit && e.work_used() >= limit - 2);
+                assert_eq!(e.last_observation, origin);
+                assert!(e.sequential_wait(py, limit).is_err());
             }
         });
     }

@@ -42,6 +42,7 @@ fn main() {
         "pd-run",
         "pd-missions",
         "pd-eval",
+        "pd-plan",
         "pd-report",
         "examples/coast-ignite-policy",
     ] {

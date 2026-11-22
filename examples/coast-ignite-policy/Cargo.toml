@@ -9,6 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 pd-core = { path = "../../pd-core" }
+pd-plan = { path = "../../pd-plan" }
 pd-control = { path = "../../pd-control" }
 pd-run = { path = "../../pd-run" }
 pd-eval = { path = "../../pd-eval" }

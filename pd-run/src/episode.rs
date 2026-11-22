@@ -158,6 +158,27 @@ impl Episode {
     pub fn stop(&self) -> Option<BoundedRunStopCauseV1> {
         self.stop
     }
+    /// A detached native state for query-only forecasts from this instant.
+    pub fn forecast_origin(&self) -> (&RunContext, SimulationState) {
+        (&self.ctx, self.state.clone())
+    }
+
+    /// Branch the bounded episode at its exact current state and original clock.
+    /// A branch has no capture records and cannot supply saved-command evidence.
+    pub fn fork_summary(&self) -> Self {
+        Self {
+            ctx: self.ctx.clone(),
+            agent_id: self.agent_id.clone(),
+            state: self.state.clone(),
+            limits: self.limits,
+            stop: self.stop,
+            failure: self.failure.clone(),
+            incoming_contact: self.incoming_contact.clone(),
+            updates: self.updates,
+            recording: None,
+        }
+    }
+
     pub fn retained_record_counts(&self) -> (usize, usize, usize, usize) {
         self.recording.as_ref().map_or((0, 0, 0, 0), |r| {
             (
@@ -179,6 +200,16 @@ impl Episode {
         &mut self,
         frame: AgentFrame,
         compute_time_us: Option<u64>,
+    ) -> Result<EpisodeStepV1, SimulationError> {
+        self.step_frame_observing(frame, compute_time_us, |_| {})
+    }
+
+    /// Observe each accepted native physics step, including a terminal half-frame.
+    pub fn step_frame_observing(
+        &mut self,
+        frame: AgentFrame,
+        compute_time_us: Option<u64>,
+        mut observe: impl FnMut(&SimulationState),
     ) -> Result<EpisodeStepV1, SimulationError> {
         if self.stop.is_some() {
             return Err(SimulationError::InvalidContext(
@@ -249,6 +280,7 @@ impl Episode {
                 self.incoming_contact = Some(contact);
             }
             self.record_sample();
+            observe(&self.state);
             if self.state.is_terminal() {
                 self.stop = Some(if self.state.end_reason == EndReason::MaxTimeReached {
                     BoundedRunStopCauseV1::ScenarioHorizonReached

@@ -294,6 +294,7 @@ dependencies = [
  "pd-core",
  "pd-eval",
  "pd-missions",
+ "pd-plan",
  "pd-report",
  "pd-run",
  "pyo3",
