@@ -13,8 +13,20 @@ pub struct NoPlanRecoveryFeedback {
     pub prefix_ticks: Option<u64>,
     pub handoff_observation: Option<Observation>,
     pub retry_outcome: Option<RetryOutcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post_arrest_brake: Option<PostArrestBrakeFeedback>,
     pub vertical_hold: bool,
     pub native_end: Option<NativeEndV1>,
+}
+
+/// Brake forecasts made at the arrested state after its direct bank failed.
+/// Keep the direct retry and the actual post-brake retry separately observable.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PostArrestBrakeFeedback {
+    pub prefix_attempts: Vec<PrefixAttempt>,
+    pub prefix_ticks: Option<u64>,
+    pub handoff_observation: Option<Observation>,
+    pub retry_outcome: Option<RetryOutcome>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -115,6 +127,13 @@ fn frame_with_phase(command: Command, phase: &str) -> ControllerFrame {
     let mut frame = ControllerFrame::command_only(command);
     frame.phase = Some(phase.into());
     frame
+}
+
+fn verified_brake_ticks(attempts: &[PrefixAttempt]) -> Option<u64> {
+    attempts
+        .last()
+        .filter(|attempt| attempt.outcome == PrefixOutcome::VerifiedLanding)
+        .map(|attempt| attempt.duration_ticks)
 }
 
 impl ArrivalLandingController {
@@ -259,18 +278,12 @@ impl ArrivalLandingController {
         })
     }
 
-    fn begin_recovery(&mut self, o: &Observation, ceiling: u64) -> Result<(), String> {
-        let mut feedback = NoPlanRecoveryFeedback {
-            initial_no_plan: self.selection.clone(),
-            prefix_attempts: Vec::new(),
-            mode: RecoveryMode::VerticalArrest,
-            prefix_ticks: None,
-            handoff_observation: None,
-            retry_outcome: None,
-            vertical_hold: false,
-            native_end: None,
-        };
-        self.no_plan_recovery = RecoveryPhase::Arrest;
+    fn probe_brake_prefixes(
+        &mut self,
+        o: &Observation,
+        ceiling: u64,
+    ) -> Result<Vec<PrefixAttempt>, String> {
+        let mut attempts = Vec::new();
         let sign = o.velocity_mps.x.signum();
         for duration_ticks in BRAKE_TICKS {
             let before = self.selection.forecast_steps;
@@ -284,31 +297,51 @@ impl ArrivalLandingController {
             let outcome = self.probe_brake(o, sign, &mut attempt, ceiling)?;
             attempt.outcome = outcome;
             attempt.forecast_steps = self.selection.forecast_steps - before;
-            feedback.prefix_attempts.push(attempt);
-            match outcome {
-                PrefixOutcome::VerifiedLanding => {
-                    feedback.mode = RecoveryMode::HorizontalBrake;
-                    feedback.prefix_ticks = Some(duration_ticks);
-                    self.no_plan_recovery = RecoveryPhase::Brake {
-                        sign,
-                        handoff_tick: o.physics_step + duration_ticks,
-                    };
-                    break;
-                }
-                PrefixOutcome::NoPlan | PrefixOutcome::NoArrestReserve => {}
-                _ => break,
+            attempts.push(attempt);
+            if !matches!(
+                outcome,
+                PrefixOutcome::NoPlan | PrefixOutcome::NoArrestReserve
+            ) {
+                break;
             }
         }
+        Ok(attempts)
+    }
+
+    fn begin_recovery(&mut self, o: &Observation, ceiling: u64) -> Result<(), String> {
+        let initial_no_plan = self.selection.clone();
+        self.no_plan_recovery = RecoveryPhase::Arrest;
+        let prefix_attempts = self.probe_brake_prefixes(o, ceiling)?;
+        let prefix_ticks = verified_brake_ticks(&prefix_attempts);
+        let mode = if let Some(duration_ticks) = prefix_ticks {
+            self.no_plan_recovery = RecoveryPhase::Brake {
+                sign: o.velocity_mps.x.signum(),
+                handoff_tick: o.physics_step + duration_ticks,
+            };
+            RecoveryMode::HorizontalBrake
+        } else {
+            RecoveryMode::VerticalArrest
+        };
+        let feedback = NoPlanRecoveryFeedback {
+            initial_no_plan,
+            prefix_attempts,
+            mode,
+            prefix_ticks,
+            handoff_observation: None,
+            retry_outcome: None,
+            post_arrest_brake: None,
+            vertical_hold: false,
+            native_end: None,
+        };
         self.selection.no_plan_recovery = Some(Box::new(feedback));
         Ok(())
     }
 
-    fn retry_live_bank(&mut self, o: &Observation, ceiling: u64) -> Result<(), String> {
+    fn retry_live_bank(&mut self, o: &Observation, ceiling: u64) -> Result<RetryOutcome, String> {
         let allowance = ceiling.saturating_sub(self.selection.forecast_steps);
         let trial = self.probe_bank(o, allowance)?;
         let mut feedback = self.selection.no_plan_recovery.take().unwrap();
-        feedback.handoff_observation = Some(o.clone());
-        if let Some(trial) = trial {
+        let outcome = if let Some(trial) = trial {
             let (steps, checks) = (
                 self.selection.forecast_steps,
                 self.selection.actuation_checks,
@@ -319,13 +352,20 @@ impl ArrivalLandingController {
             self.burn_start = trial.burn_start;
             self.reference_end = trial.reference_end;
             self.hold_attitude = trial.hold_attitude;
-            feedback.retry_outcome = Some(if self.selection.no_plan {
+            if self.selection.no_plan {
                 RetryOutcome::NoPlan
             } else {
                 RetryOutcome::VerifiedLanding
-            });
+            }
         } else {
-            feedback.retry_outcome = Some(RetryOutcome::ForecastBudget);
+            RetryOutcome::ForecastBudget
+        };
+        if let Some(post_arrest) = &mut feedback.post_arrest_brake {
+            post_arrest.handoff_observation = Some(o.clone());
+            post_arrest.retry_outcome = Some(outcome);
+        } else {
+            feedback.handoff_observation = Some(o.clone());
+            feedback.retry_outcome = Some(outcome);
         }
         if self.selection.no_plan {
             self.no_plan_recovery = RecoveryPhase::Hold {
@@ -336,7 +376,36 @@ impl ArrivalLandingController {
             self.no_plan_recovery = RecoveryPhase::Disabled;
         }
         self.selection.no_plan_recovery = Some(feedback);
-        Ok(())
+        Ok(outcome)
+    }
+
+    fn brake_after_arrest(
+        &mut self,
+        o: &Observation,
+        ceiling: u64,
+    ) -> Result<Option<ControllerFrame>, String> {
+        let sign = o.velocity_mps.x.signum();
+        let Some(command) = horizontal_brake(o, sign) else {
+            return Ok(None);
+        };
+        let prefix_attempts = self.probe_brake_prefixes(o, ceiling)?;
+        let prefix_ticks = verified_brake_ticks(&prefix_attempts);
+        let feedback = self.selection.no_plan_recovery.as_mut().unwrap();
+        feedback.post_arrest_brake = Some(PostArrestBrakeFeedback {
+            prefix_attempts,
+            prefix_ticks,
+            handoff_observation: None,
+            retry_outcome: None,
+        });
+        let Some(duration_ticks) = prefix_ticks else {
+            return Ok(None);
+        };
+        feedback.vertical_hold = false;
+        self.no_plan_recovery = RecoveryPhase::Brake {
+            sign,
+            handoff_tick: o.physics_step + duration_ticks,
+        };
+        Ok(Some(frame_with_phase(command, "no_plan_horizontal_brake")))
     }
 
     pub(super) fn recovery_frame(
@@ -370,8 +439,18 @@ impl ArrivalLandingController {
                 // The retry still starts at the observed state.
                 self.retry_live_bank(o, ceiling)?;
             }
-            RecoveryPhase::Brake { .. } => self.retry_live_bank(o, ceiling)?,
-            RecoveryPhase::Arrest if recovered(o) => self.retry_live_bank(o, ceiling)?,
+            RecoveryPhase::Brake { .. } => {
+                self.retry_live_bank(o, ceiling)?;
+            }
+            RecoveryPhase::Arrest if recovered(o) => {
+                // A completed NoPlan from the arrested state may admit a brake
+                // that was infeasible on entry. Search once at this live state.
+                if self.retry_live_bank(o, ceiling)? == RetryOutcome::NoPlan
+                    && let Some(frame) = self.brake_after_arrest(o, ceiling)?
+                {
+                    return Ok(Some(frame));
+                }
+            }
             RecoveryPhase::Arrest => {
                 return Ok(Some(frame_with_phase(
                     vertical_command(&self.ctx, o, None),

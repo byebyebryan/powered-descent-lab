@@ -316,3 +316,138 @@ fn arrested_initial_no_plan_holds_without_a_redundant_retry() {
     assert!(feedback.handoff_observation.is_none() && feedback.retry_outcome.is_none());
     assert_eq!(c.work_steps(), feedback.initial_no_plan.forecast_steps);
 }
+
+#[test]
+fn failed_arrest_retry_brakes_from_the_live_state_and_returns_to_the_pad() {
+    // Reproduce the late faster-steep approach and its reflection without the
+    // saved campaign. Coast to the same absolute 4.5 s controller handoff.
+    const HANDOFF: u64 = 540;
+    const ARREST: u64 = 1356;
+    const BRAKE_END: u64 = ARREST + 180;
+    const WORK_LIMIT: u64 = 24_000_000;
+    for direction in [-1.0, 1.0] {
+        let mut s = scenario(
+            direction * -1806.5752884244796,
+            644.1028570392211,
+            direction * 196.3672884054969,
+            -5.992590031977919,
+        );
+        s.initial_state.attitude_rad = direction * -1.5402885430677806;
+        s.sim.sample_hz = Some(120);
+        s.world.terrain = pd_core::TerrainDefinition::Heightfield {
+            points_m: vec![Vec2::new(-4000.0, 0.0), Vec2::new(4000.0, 0.0)],
+        };
+        let ctx = RunContext::from_scenario(&s).unwrap();
+        let mut live = SimulationState::new(&ctx).unwrap();
+        live.set_command(Command {
+            throttle_frac: 0.0,
+            target_attitude_rad: s.initial_state.attitude_rad,
+        });
+        for _ in 0..HANDOFF {
+            assert_eq!(
+                live.step_physics_and_classify_contact(&ctx),
+                ContactClassification::None
+            );
+        }
+        let mut c = controller(&s, full_bank(), HANDOFF);
+        let mut visited_arrest = false;
+        let mut visited_handoff = false;
+        let end = loop {
+            let o = live.build_observation(&ctx);
+            let frame = c
+                .frame(&o, WORK_LIMIT - o.physics_step - c.work_steps() - 2)
+                .unwrap();
+            let feedback = c.selection.no_plan_recovery.as_ref().unwrap();
+            assert_eq!(feedback.mode, RecoveryMode::VerticalArrest);
+            assert!(
+                !feedback.vertical_hold,
+                "direction {direction} at tick {}, retry {:?}, post {:?}",
+                o.physics_step, feedback.retry_outcome, feedback.post_arrest_brake
+            );
+            if o.physics_step < ARREST {
+                assert_eq!(frame.phase.as_deref(), Some("no_plan_vertical_arrest"));
+                assert!(feedback.post_arrest_brake.is_none());
+            }
+            if o.physics_step == ARREST {
+                visited_arrest = true;
+                assert_eq!(feedback.handoff_observation.as_ref(), Some(&o));
+                assert_eq!(feedback.retry_outcome, Some(RetryOutcome::NoPlan));
+                let post = feedback.post_arrest_brake.as_ref().unwrap();
+                assert_eq!(post.prefix_ticks, Some(180));
+                assert_eq!(post.prefix_attempts.len(), 3);
+                assert!(post.handoff_observation.is_none());
+            }
+            if (ARREST..BRAKE_END).contains(&o.physics_step) {
+                assert_eq!(frame.phase.as_deref(), Some("no_plan_horizontal_brake"));
+                assert_eq!(
+                    frame.command.target_attitude_rad,
+                    -direction * std::f64::consts::FRAC_PI_2
+                );
+                assert_eq!(frame.command.throttle_frac, 1.0);
+            }
+            if o.physics_step == BRAKE_END {
+                visited_handoff = true;
+                let post = feedback.post_arrest_brake.as_ref().unwrap();
+                let preview = post.prefix_attempts.last().unwrap();
+                assert_eq!(post.retry_outcome, Some(RetryOutcome::VerifiedLanding));
+                assert_eq!(post.handoff_observation.as_ref(), Some(&o));
+                assert_eq!(preview.forecast_handoff.as_ref(), Some(&o));
+                assert_eq!(
+                    preview.chosen_candidate_index,
+                    c.selection.chosen_candidate_index
+                );
+                assert_eq!(c.selection.selection_observation.as_ref(), Some(&o));
+            }
+            live.set_command(frame.command);
+            let mut contact = ContactClassification::None;
+            for _ in 0..2 {
+                contact = live.step_physics_and_classify_contact(&ctx);
+                if contact != ContactClassification::None {
+                    break;
+                }
+            }
+            if contact != ContactClassification::None {
+                break contact;
+            }
+            assert!(live.physics_step < c.deadline);
+        };
+        assert!(visited_arrest && visited_handoff);
+        assert_eq!(
+            end,
+            ContactClassification::StableTouchdown { on_target: true }
+        );
+        let choice = &c.selection.candidates[c.selection.chosen_candidate_index.unwrap()];
+        assert_eq!(live.physics_step, choice["contact_tick"].as_u64().unwrap());
+        assert_eq!(live.fuel_kg, choice["remaining_fuel_kg"].as_f64().unwrap());
+        assert!(live.physics_step + c.work_steps() <= WORK_LIMIT);
+    }
+}
+
+#[test]
+fn failed_post_arrest_search_keeps_protection_without_repeated_search() {
+    let s = scenario(-300.0, 400.0, 20.0, -22.0);
+    let ctx = RunContext::from_scenario(&s).unwrap();
+    let mut live = SimulationState::new(&ctx).unwrap();
+    let mut c = controller(&s, vec![candidate(60, 4)], 0);
+    let mut hold_work = None;
+    while live.physics_step < c.deadline {
+        let o = live.build_observation(&ctx);
+        let frame = c.frame(&o, 3_000_000).unwrap();
+        if frame.phase.as_deref() == Some("no_plan_vertical_hold") {
+            assert_eq!(c.work_steps(), *hold_work.get_or_insert(c.work_steps()));
+        }
+        live.set_command(frame.command);
+        for _ in 0..2 {
+            assert_eq!(
+                live.step_physics_and_classify_contact(&ctx),
+                ContactClassification::None
+            );
+        }
+    }
+    let feedback = c.selection.no_plan_recovery.as_ref().unwrap();
+    assert!(hold_work.is_some() && feedback.vertical_hold && c.selection.no_plan);
+    assert_eq!(feedback.retry_outcome, Some(RetryOutcome::NoPlan));
+    let post = feedback.post_arrest_brake.as_ref().unwrap();
+    assert!(!post.prefix_attempts.is_empty() && post.prefix_attempts.len() <= BRAKE_TICKS.len());
+    assert!(post.prefix_ticks.is_none() && post.retry_outcome.is_none());
+}
