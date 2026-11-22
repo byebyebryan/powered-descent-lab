@@ -95,6 +95,20 @@ The [input report](procedural_input_audit.md#maintained-local-input-report) adds
 three native projection/plot checks and three Node pagination/filter checks.
 Its explicit browser checker reads local files without starting a report server.
 
+## Course-planner experiment checks
+
+The native course session is covered by the workspace gate. Run the Python
+objective, policy, analysis and evidence tests separately with the pinned
+Coast Ignite environment. From the repository root with that environment set up:
+
+```sh
+rtk proxy experiments/coast-ignite/.venv/bin/python -B -m unittest discover -s experiments/course-planner
+```
+
+The tests can also use the same project interpreter from a sibling worktree.
+Study commands and their source/runtime bindings are in the
+[experiment README](../experiments/course-planner/README.md).
+
 ## Optional retained flight regression
 
 Only when local accepted evidence is available and flight-affecting changes

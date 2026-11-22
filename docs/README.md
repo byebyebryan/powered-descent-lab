@@ -29,6 +29,14 @@ later code and documentation housekeeping does not create a new flight capture.
 | Review the accepted finite-burn interface and qualified flat timed-entry task | [Poly Landing plan](poly_landing_controller_plan.md) |
 | Plan a bounded learned coast-or-ignite policy over the fixed landing controller | [RL coast and ignition plan](rl_coast_ignite_plan.md) |
 
+## Current airborne RL checkpoint
+
+Start a new course-planner investigation with the [November 21 checkpoint](airborne_rl_checkpoint.md).
+It records the controller repair, all six frozen policies against repaired direct
+Poly, earlier experiments and their learning value, retained evidence and report
+editions. The [next airborne RL pass](roadmap.md#next-airborne-rl-pass) proposes
+a fresh test of request selection before another training allocation.
+
 ## Current controller checkpoint
 
 The [Poly Landing pass](poly_landing_controller_plan.md) is complete. Its timed

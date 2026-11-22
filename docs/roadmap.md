@@ -21,6 +21,16 @@ Success means:
 
 ## 1.1 Current status
 
+### Flat airborne RL and Poly recovery
+
+The November 21 [experiment checkpoint](airborne_rl_checkpoint.md) records the
+current learning baseline on `experiment/course-planner`. Repaired direct Poly
+recovered 11 late starts and preserved the other 91. Six frozen PPO policies,
+direct Poly and a fixed request then landed every start on that same panel.
+The primary sequential policy saved fuel overall and used slightly more on the
+shifted families. Use the [next airborne RL pass](#next-airborne-rl-pass) for
+this track. The maintained Policy 3 and controller packs retain their own gates.
+
 ### Controller characterization
 
 The [Poly Landing interface and flat-ground evaluation](poly_landing_controller_plan.md)
@@ -1050,6 +1060,49 @@ If the lab needs a browser runtime before the core is stable, the split has
 already failed.
 
 ## 7. Recommended Immediate Next Step
+
+### Next airborne RL pass
+
+The next decision is whether a frozen high-level policy chooses a useful
+approach correction across new arrival conditions. Start with the repaired
+Poly baseline and the current request interface. A comparable landing across
+more conditions is valuable even when a fixed request saves fuel on a known
+panel. The [checkpoint](airborne_rl_checkpoint.md) binds the current weights,
+the native runtime, all seeds and the already exposed inputs.
+
+1. **Design the population before opening outcomes.** Use new physical arcs
+   spanning predicted undershoot and overshoot, lateral energy, vertical
+   clearance and both directions. Include clean approaches. Keep mirrors
+   and observation offsets of one physical arc in the same split. Reserve
+   whole shifted families and predeclare the primary seed and margins.
+2. **Establish that a choice matters on development arcs.** Pair direct Poly
+   with each supported request. Count arcs where a correction helps, where
+   leaving the flight to Poly is better, and where waiting beats acting at
+   first exposure. Distinguish rejected requests from flown corrections.
+   If a single request covers nearly everything, revisit the sampled task.
+   If useful delays remain rare, evaluate request selection on its own.
+3. **Evaluate frozen policies first.** Use direct repaired Poly as the primary
+   comparison. Retain the matched one-decision PPO and a development-selected
+   fixed request to interpret gains. Report all seeds by family, verified
+   landings lost or gained, paired fuel, elapsed time and pad-center error.
+   Show overshoot, reverse travel, request acceptance, wait timing and
+   forecast work separately. Count physical arcs as independent units.
+4. **Make the training decision from those results.** A candidate starting
+   criterion is the previous physical margins per shifted family relative
+   to direct Poly: zero lost direct landings, at most 5% more mean fuel,
+   1 s more mean time and 0.25 m more mean center error on shared landings.
+   Freeze sample sizes and seed-consistency requirements before the test.
+   Retrain only if the development cases show useful choices that the policy
+   systematically misses. Use new untouched families to confirm a refit.
+
+Full-flight activation during launch or transfer, repeated applied corrections,
+terrain, and more aggressive Poly flyback control each require a separate
+hypothesis. The current checkpoint establishes no release for those changes.
+
+### Earlier track decisions
+
+The following entries retain the decisions, evidence and next steps from their
+respective studies. The airborne RL track resumes from the plan above.
 
 The first [coast and ignition hybrid](rl_coast_ignite_execution.md) is complete.
 The next review should focus on its 11 retained RL misses: seven rejected burn

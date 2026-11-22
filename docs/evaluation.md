@@ -1120,3 +1120,14 @@ uses the original Episode throughout coast and burn, with mission-provided
 touchdown time and controller-owned actuation. It does not qualify arbitrary
 arrival or generalized control. New allocations require new declarations;
 installation commands are in the [approach README](../experiments/coast-ignite/README.md).
+
+
+## Flat airborne course-planner comparison
+
+The [November 21 checkpoint](airborne_rl_checkpoint.md) identifies the repaired
+direct baseline, frozen policies, both outcome tables, and per-flight archives.
+Pair on physical origin and exposure phase. Report family results and policy
+seeds separately and count distinct underlying arcs when describing coverage.
+The published recovery view compares two controller versions. The earlier PPO
+view shows flights with the previous controller. The post-repair learned
+comparison is the retained eight-strategy result table.

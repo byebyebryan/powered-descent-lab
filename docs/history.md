@@ -18,6 +18,10 @@ PPO package into a byte-preserved historical study, retires its old entrypoint
 and retains the isolated research source at its bound paths. Source inventory
 and recovery checks precede the proposed controller implementation.
 
+The November 21 [flat-airborne RL checkpoint](airborne_rl_checkpoint.md)
+collects the sequence from scripted braking and fitted rules through sequential
+PPO, the recovery repair and the matched comparison with the frozen weights.
+
 ## Selected milestones
 
 These records explain how the current design was reached. Their dated "next"
