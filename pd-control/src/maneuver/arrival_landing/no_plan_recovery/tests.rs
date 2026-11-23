@@ -184,6 +184,8 @@ fn narrow_budget_preserves_live_arrest_and_hold_through_deadline() {
     );
     assert_eq!(recovery.retry_outcome, Some(RetryOutcome::ForecastBudget));
     assert!(recovery.vertical_hold && c.selection.no_plan);
+    assert!(!recovery.drift_brake_hold);
+    assert!(recovery.drift_hold_forecast_steps.is_none());
     assert!(c.selection.chosen_candidate_index.is_none());
     assert!(live.fuel_kg < s.vehicle.initial_fuel_kg);
     assert!(live.velocity_mps.y.abs() < 0.05);
@@ -424,17 +426,177 @@ fn failed_arrest_retry_brakes_from_the_live_state_and_returns_to_the_pad() {
 }
 
 #[test]
+fn late_steep_undershoot_21_and_its_reflection_land_from_tick_300() {
+    const HANDOFF: u64 = 300;
+    const WORK_LIMIT: u64 = 24_000_000;
+
+    // These are the source-controlled fields of heldout-steep-undershoot-21;
+    // the test has no runtime dependency on its saved campaign artifacts.
+    for direction in [-1.0, 1.0] {
+        let mut s = scenario(
+            direction * -1013.0128126379523,
+            522.2197426542438,
+            direction * 147.11977350546675,
+            -48.374807386839024,
+        );
+        s.initial_state.attitude_rad = direction * -1.25312010618505;
+        s.sim.sample_hz = Some(120);
+        s.seed = 11_736_309;
+        s.world.terrain = pd_core::TerrainDefinition::Heightfield {
+            points_m: vec![Vec2::new(-4000.0, 0.0), Vec2::new(4000.0, 0.0)],
+        };
+
+        let ctx = RunContext::from_scenario(&s).unwrap();
+        let mut live = SimulationState::new(&ctx).unwrap();
+        live.set_command(Command {
+            throttle_frac: 0.0,
+            target_attitude_rad: s.initial_state.attitude_rad,
+        });
+        for _ in 0..HANDOFF {
+            assert_eq!(
+                live.step_physics_and_classify_contact(&ctx),
+                ContactClassification::None
+            );
+        }
+
+        // This is the original-clock late exposure. The pre-repair direct
+        // capture timed out at tick 10800 after passing the pad by 11.5 km.
+        assert_eq!(live.physics_step, HANDOFF);
+        let initial = live.build_observation(&ctx);
+        assert!((initial.position_m.x - direction * -645.2133788742904).abs() < 1e-9);
+        assert!((initial.position_m.y - 370.52428668714634).abs() < 1e-9);
+        assert!((initial.velocity_mps.y + 72.89980738683889).abs() < 1e-9);
+
+        let mut c = controller(&s, full_bank(), HANDOFF);
+        let mut support_start = None;
+        let mut support_handoff_checked = false;
+        let contact = loop {
+            let o = live.build_observation(&ctx);
+            let remaining_work = WORK_LIMIT - o.physics_step - c.work_steps() - 2;
+            let frame = c.frame(&o, remaining_work).unwrap();
+            assert!(
+                o.physics_step + c.work_steps() + 2 <= WORK_LIMIT,
+                "direction {direction} exceeded native work bound at tick {}",
+                o.physics_step
+            );
+
+            let feedback = c.selection.no_plan_recovery.as_ref().unwrap();
+            assert_eq!(
+                feedback.initial_no_plan.selection_observation.as_ref(),
+                Some(&initial)
+            );
+            assert!(feedback.initial_no_plan.no_plan);
+            assert_eq!(feedback.initial_no_plan.candidates.len(), 198);
+            assert_eq!(feedback.mode, RecoveryMode::VerticalArrest);
+            assert!(!feedback.vertical_hold);
+
+            if frame.phase.as_deref() == Some("no_plan_supported_brake") {
+                let post = feedback.post_arrest_brake.as_ref().unwrap();
+                assert_eq!(post.prefix_ticks, Some(120));
+                assert_eq!(post.supported_attempts.len(), 2);
+                assert_eq!(post.supported_attempts[0].duration_ticks, 60);
+                assert_ne!(
+                    post.supported_attempts[0].outcome,
+                    PrefixOutcome::VerifiedLanding
+                );
+                let selected = post.supported_attempts.last().unwrap();
+                assert_eq!(selected.duration_ticks, 120);
+                assert_eq!(selected.outcome, PrefixOutcome::VerifiedLanding);
+                assert_eq!(
+                    frame.command.target_attitude_rad,
+                    -direction * std::f64::consts::FRAC_PI_4
+                );
+                assert_eq!(frame.command.throttle_frac, 1.0);
+                support_start.get_or_insert(o.physics_step);
+            }
+
+            if let Some(start) = support_start {
+                let end = start + 120;
+                if (start..end).contains(&o.physics_step) {
+                    assert_eq!(frame.phase.as_deref(), Some("no_plan_supported_brake"));
+                }
+                if o.physics_step == end {
+                    let post = feedback.post_arrest_brake.as_ref().unwrap();
+                    let selected = post.supported_attempts.last().unwrap();
+                    assert_eq!(post.retry_outcome, Some(RetryOutcome::VerifiedLanding));
+                    assert_eq!(post.handoff_observation.as_ref(), Some(&o));
+                    assert_eq!(selected.forecast_handoff.as_ref(), Some(&o));
+                    assert_eq!(
+                        selected.chosen_candidate_index,
+                        c.selection.chosen_candidate_index
+                    );
+                    assert_eq!(c.selection.selection_observation.as_ref(), Some(&o));
+                    assert_eq!(c.selection.candidates.len(), 198);
+                    support_handoff_checked = true;
+                }
+            }
+
+            live.set_command(frame.command);
+            let mut contact = ContactClassification::None;
+            for _ in 0..2 {
+                contact = live.step_physics_and_classify_contact(&ctx);
+                if contact != ContactClassification::None {
+                    break;
+                }
+            }
+            if contact != ContactClassification::None {
+                break contact;
+            }
+            assert!(
+                live.physics_step < c.deadline,
+                "direction {direction} reached native horizon at tick {} without touchdown; x={} m, pad center={} m",
+                live.physics_step,
+                live.position_m.x,
+                ctx.target_pad.center_x_m
+            );
+        };
+
+        assert!(support_start.is_some() && support_handoff_checked);
+        assert!(live.physics_step <= c.deadline);
+        assert_eq!(
+            contact,
+            ContactClassification::StableTouchdown { on_target: true }
+        );
+        assert!(
+            (live.position_m.x - ctx.target_pad.center_x_m).abs() <= ctx.target_pad.width_m / 2.0
+        );
+        let choice = &c.selection.candidates[c.selection.chosen_candidate_index.unwrap()];
+        assert_eq!(live.physics_step, choice["contact_tick"].as_u64().unwrap());
+        assert_eq!(live.fuel_kg, choice["remaining_fuel_kg"].as_f64().unwrap());
+        assert!(live.physics_step + c.work_steps() <= WORK_LIMIT);
+    }
+}
+
+#[test]
 fn failed_post_arrest_search_keeps_protection_without_repeated_search() {
     let s = scenario(-300.0, 400.0, 20.0, -22.0);
     let ctx = RunContext::from_scenario(&s).unwrap();
     let mut live = SimulationState::new(&ctx).unwrap();
     let mut c = controller(&s, vec![candidate(60, 4)], 0);
     let mut hold_work = None;
+    let mut hold_forecast_steps: Option<u64> = None;
+    let mut drift_hold_seen = false;
     while live.physics_step < c.deadline {
         let o = live.build_observation(&ctx);
         let frame = c.frame(&o, 3_000_000).unwrap();
-        if frame.phase.as_deref() == Some("no_plan_vertical_hold") {
+        if frame.phase.as_deref() == Some("no_plan_drift_brake_hold") {
+            drift_hold_seen = true;
             assert_eq!(c.work_steps(), *hold_work.get_or_insert(c.work_steps()));
+            let recovery = c.selection.no_plan_recovery.as_ref().unwrap();
+            assert!(recovery.drift_brake_hold);
+            assert!(!recovery.vertical_hold);
+            let forecast_steps = recovery.drift_hold_forecast_steps.unwrap();
+            assert_eq!(
+                forecast_steps,
+                c.deadline - recovery.handoff_observation.as_ref().unwrap().physics_step
+            );
+            assert_eq!(
+                forecast_steps,
+                *hold_forecast_steps.get_or_insert(forecast_steps)
+            );
+        }
+        if frame.phase.as_deref() == Some("no_plan_vertical_hold") {
+            panic!("sufficient-budget infeasible bank unexpectedly used upright hold");
         }
         live.set_command(frame.command);
         for _ in 0..2 {
@@ -445,7 +607,13 @@ fn failed_post_arrest_search_keeps_protection_without_repeated_search() {
         }
     }
     let feedback = c.selection.no_plan_recovery.as_ref().unwrap();
-    assert!(hold_work.is_some() && feedback.vertical_hold && c.selection.no_plan);
+    assert!(drift_hold_seen && hold_work.is_some());
+    assert!(feedback.drift_brake_hold && !feedback.vertical_hold && c.selection.no_plan);
+    assert_eq!(feedback.drift_hold_forecast_steps, hold_forecast_steps);
+    assert_eq!(live.physics_step, c.deadline);
+    assert!(live.velocity_mps.x.abs() <= 1.0);
+    assert!((live.position_m.x - s.initial_state.position_m.x).abs() < 300.0);
+    assert!(c.selection.chosen_candidate_index.is_none());
     assert_eq!(feedback.retry_outcome, Some(RetryOutcome::NoPlan));
     let post = feedback.post_arrest_brake.as_ref().unwrap();
     assert!(!post.prefix_attempts.is_empty() && post.prefix_attempts.len() <= BRAKE_TICKS.len());

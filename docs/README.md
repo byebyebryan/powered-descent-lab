@@ -34,10 +34,15 @@ later code and documentation housekeeping does not create a new flight capture.
 Start a new course-planner investigation with the [November 21 checkpoint](airborne_rl_checkpoint.md).
 It records the controller repair, all six frozen policies against repaired direct
 Poly, earlier experiments and their learning value, retained evidence and report
-editions. The [next airborne RL pass](roadmap.md#next-airborne-rl-pass) proposes
-a fresh test of request selection before another training allocation.
+editions. The [roadmap](roadmap.md#next-airborne-rl-pass) links the follow-up
+and its proposed successor.
 The [research decision](airborne_and_transfer_research.md) records the comparison
 behind this test and the proposed first flat pad-to-pad launch experiment.
+The [airborne selection results](airborne_selection_results.md) close the
+[prospective comparison](airborne_selection_protocol.md). All nine arms landed
+the same 143/144 fresh starts. Fixed lateral used less fuel than the primary.
+The [late steep-undershoot repair](airborne_late_recovery.md) follows the shared
+miss through the landing controller and the sequential request executor.
 
 ## Current controller checkpoint
 

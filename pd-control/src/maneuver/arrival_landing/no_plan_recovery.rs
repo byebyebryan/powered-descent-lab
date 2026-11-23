@@ -16,6 +16,10 @@ pub struct NoPlanRecoveryFeedback {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub post_arrest_brake: Option<PostArrestBrakeFeedback>,
     pub vertical_hold: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drift_brake_hold: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift_hold_forecast_steps: Option<u64>,
     pub native_end: Option<NativeEndV1>,
 }
 
@@ -24,6 +28,9 @@ pub struct NoPlanRecoveryFeedback {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PostArrestBrakeFeedback {
     pub prefix_attempts: Vec<PrefixAttempt>,
+    /// Additional brake forecasts that retain upward thrust near the ground.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supported_attempts: Vec<PrefixAttempt>,
     pub prefix_ticks: Option<u64>,
     pub handoff_observation: Option<Observation>,
     pub retry_outcome: Option<RetryOutcome>,
@@ -69,9 +76,10 @@ pub enum PrefixOutcome {
 pub(super) enum RecoveryPhase {
     Disabled,
     Armed,
-    Brake { sign: f64, handoff_tick: u64 },
+    Brake { attitude: f64, handoff_tick: u64 },
     Arrest,
-    Hold { altitude_m: f64 },
+    ChooseHold,
+    Hold { altitude_m: f64, damp_drift: bool },
 }
 
 // Protect live rows all the way to the original deadline, including when the
@@ -82,11 +90,13 @@ const ARREST_RESERVE_M: f64 = 2.0;
 const ARREST_EXIT_SPEED_MPS: f64 = 0.5;
 const ARREST_REENTER_SPEED_MPS: f64 = 2.0;
 
-fn horizontal_brake(o: &Observation, sign: f64) -> Option<Command> {
-    (o.velocity_mps.x * sign > MIN_BRAKING_SPEED_MPS && o.fuel_kg > 0.0).then_some(Command {
-        throttle_frac: 1.0,
-        target_attitude_rad: -sign * std::f64::consts::FRAC_PI_2,
-    })
+fn brake_command(o: &Observation, attitude: f64) -> Option<Command> {
+    (-o.velocity_mps.x * attitude.signum() > MIN_BRAKING_SPEED_MPS && o.fuel_kg > 0.0).then_some(
+        Command {
+            throttle_frac: 1.0,
+            target_attitude_rad: attitude,
+        },
+    )
 }
 
 fn recovered(o: &Observation) -> bool {
@@ -123,10 +133,32 @@ fn vertical_command(ctx: &RunContext, o: &Observation, hold_altitude_m: Option<f
     }
 }
 
+// Brake sideways while retaining the vertical component needed to hold height.
+fn hold_command(ctx: &RunContext, o: &Observation, altitude_m: f64, damp_drift: bool) -> Command {
+    let mut command = vertical_command(ctx, o, Some(altitude_m));
+    if damp_drift {
+        let lateral_deceleration = o
+            .velocity_mps
+            .x
+            .clamp(-0.5 * o.gravity_mps2, 0.5 * o.gravity_mps2);
+        command.target_attitude_rad = (-lateral_deceleration).atan2(o.gravity_mps2);
+    }
+    command
+}
+
 fn frame_with_phase(command: Command, phase: &str) -> ControllerFrame {
     let mut frame = ControllerFrame::command_only(command);
     frame.phase = Some(phase.into());
     frame
+}
+
+fn brake_frame(o: &Observation, attitude: f64) -> Option<ControllerFrame> {
+    let phase = if attitude.abs() == std::f64::consts::FRAC_PI_2 {
+        "no_plan_horizontal_brake"
+    } else {
+        "no_plan_supported_brake"
+    };
+    brake_command(o, attitude).map(|command| frame_with_phase(command, phase))
 }
 
 fn verified_brake_ticks(attempts: &[PrefixAttempt]) -> Option<u64> {
@@ -233,7 +265,7 @@ impl ArrivalLandingController {
     fn probe_brake(
         &mut self,
         o: &Observation,
-        sign: f64,
+        attitude: f64,
         attempt: &mut PrefixAttempt,
         ceiling: u64,
     ) -> Result<PrefixOutcome, String> {
@@ -247,7 +279,7 @@ impl ArrivalLandingController {
         state.min_touchdown_clearance_m = o.touchdown_clearance_m;
         state.min_hull_clearance_m = o.min_hull_clearance_m;
         while state.physics_step < end {
-            let Some(command) = horizontal_brake(&state.build_observation(&self.ctx), sign) else {
+            let Some(command) = brake_command(&state.build_observation(&self.ctx), attitude) else {
                 return Ok(PrefixOutcome::BrakingComplete);
             };
             state.set_command(command);
@@ -282,9 +314,9 @@ impl ArrivalLandingController {
         &mut self,
         o: &Observation,
         ceiling: u64,
+        attitude: f64,
     ) -> Result<Vec<PrefixAttempt>, String> {
         let mut attempts = Vec::new();
-        let sign = o.velocity_mps.x.signum();
         for duration_ticks in BRAKE_TICKS {
             let before = self.selection.forecast_steps;
             let mut attempt = PrefixAttempt {
@@ -294,7 +326,7 @@ impl ArrivalLandingController {
                 forecast_handoff: None,
                 chosen_candidate_index: None,
             };
-            let outcome = self.probe_brake(o, sign, &mut attempt, ceiling)?;
+            let outcome = self.probe_brake(o, attitude, &mut attempt, ceiling)?;
             attempt.outcome = outcome;
             attempt.forecast_steps = self.selection.forecast_steps - before;
             attempts.push(attempt);
@@ -311,11 +343,12 @@ impl ArrivalLandingController {
     fn begin_recovery(&mut self, o: &Observation, ceiling: u64) -> Result<(), String> {
         let initial_no_plan = self.selection.clone();
         self.no_plan_recovery = RecoveryPhase::Arrest;
-        let prefix_attempts = self.probe_brake_prefixes(o, ceiling)?;
+        let attitude = -o.velocity_mps.x.signum() * std::f64::consts::FRAC_PI_2;
+        let prefix_attempts = self.probe_brake_prefixes(o, ceiling, attitude)?;
         let prefix_ticks = verified_brake_ticks(&prefix_attempts);
         let mode = if let Some(duration_ticks) = prefix_ticks {
             self.no_plan_recovery = RecoveryPhase::Brake {
-                sign: o.velocity_mps.x.signum(),
+                attitude,
                 handoff_tick: o.physics_step + duration_ticks,
             };
             RecoveryMode::HorizontalBrake
@@ -331,6 +364,8 @@ impl ArrivalLandingController {
             retry_outcome: None,
             post_arrest_brake: None,
             vertical_hold: false,
+            drift_brake_hold: false,
+            drift_hold_forecast_steps: None,
             native_end: None,
         };
         self.selection.no_plan_recovery = Some(Box::new(feedback));
@@ -368,10 +403,7 @@ impl ArrivalLandingController {
             feedback.retry_outcome = Some(outcome);
         }
         if self.selection.no_plan {
-            self.no_plan_recovery = RecoveryPhase::Hold {
-                altitude_m: o.position_m.y,
-            };
-            feedback.vertical_hold = true;
+            self.no_plan_recovery = RecoveryPhase::ChooseHold;
         } else {
             self.no_plan_recovery = RecoveryPhase::Disabled;
         }
@@ -384,15 +416,35 @@ impl ArrivalLandingController {
         o: &Observation,
         ceiling: u64,
     ) -> Result<Option<ControllerFrame>, String> {
-        let sign = o.velocity_mps.x.signum();
-        let Some(command) = horizontal_brake(o, sign) else {
+        let mut attitude = -o.velocity_mps.x.signum() * std::f64::consts::FRAC_PI_2;
+        if brake_command(o, attitude).is_none() {
             return Ok(None);
-        };
-        let prefix_attempts = self.probe_brake_prefixes(o, ceiling)?;
-        let prefix_ticks = verified_brake_ticks(&prefix_attempts);
+        }
+        let mut supported_attempts = Vec::new();
+        // An already-upright entry has just tried these same horizontal prefixes.
+        let reuse_initial = self.selection.no_plan_recovery.as_ref().unwrap();
+        let prefix_attempts =
+            if reuse_initial.initial_no_plan.selection_observation.as_ref() == Some(o) {
+                reuse_initial.prefix_attempts.clone()
+            } else {
+                self.probe_brake_prefixes(o, ceiling, attitude)?
+            };
+        let mut prefix_ticks = verified_brake_ticks(&prefix_attempts);
+        if prefix_ticks.is_none()
+            && !prefix_attempts
+                .iter()
+                .any(|a| a.outcome == PrefixOutcome::ForecastBudget)
+        {
+            // A purely horizontal burn can exhaust the upright arrest reserve.
+            // Retain upward thrust and validate the whole landing from each handoff.
+            attitude = -o.velocity_mps.x.signum() * std::f64::consts::FRAC_PI_4;
+            supported_attempts = self.probe_brake_prefixes(o, ceiling, attitude)?;
+            prefix_ticks = verified_brake_ticks(&supported_attempts);
+        }
         let feedback = self.selection.no_plan_recovery.as_mut().unwrap();
         feedback.post_arrest_brake = Some(PostArrestBrakeFeedback {
             prefix_attempts,
+            supported_attempts,
             prefix_ticks,
             handoff_observation: None,
             retry_outcome: None,
@@ -402,10 +454,54 @@ impl ArrivalLandingController {
         };
         feedback.vertical_hold = false;
         self.no_plan_recovery = RecoveryPhase::Brake {
-            sign,
+            attitude,
             handoff_tick: o.physics_step + duration_ticks,
         };
-        Ok(Some(frame_with_phase(command, "no_plan_horizontal_brake")))
+        Ok(brake_frame(o, attitude))
+    }
+
+    // The protected upright hold is still available if there is insufficient work
+    // or clearance. Choose lateral damping only after a complete native forecast
+    // keeps the vehicle above the ground and removes drift by the original deadline.
+    fn choose_hold(&mut self, o: &Observation, ceiling: u64) -> Result<(), String> {
+        let altitude_m = o.position_m.y;
+        let remaining = self.deadline - o.physics_step;
+        let before = self.selection.forecast_steps;
+        let damp_drift = o.velocity_mps.x.abs() > MIN_BRAKING_SPEED_MPS
+            && remaining <= ceiling.saturating_sub(before)
+            && self.drift_hold_stops(o, ceiling)?;
+        let feedback = self.selection.no_plan_recovery.as_mut().unwrap();
+        let charged = self.selection.forecast_steps - before;
+        feedback.drift_hold_forecast_steps = (charged > 0).then_some(charged);
+        feedback.drift_brake_hold = damp_drift;
+        feedback.vertical_hold = !damp_drift;
+        self.no_plan_recovery = RecoveryPhase::Hold {
+            altitude_m,
+            damp_drift,
+        };
+        Ok(())
+    }
+
+    fn drift_hold_stops(&mut self, o: &Observation, ceiling: u64) -> Result<bool, String> {
+        let mut state = self.state_at(o)?;
+        state.min_hull_clearance_m = o.min_hull_clearance_m;
+        state.min_touchdown_clearance_m = o.touchdown_clearance_m;
+        while state.physics_step < self.deadline {
+            let observed = state.build_observation(&self.ctx);
+            state.set_command(hold_command(&self.ctx, &observed, o.position_m.y, true));
+            for _ in 0..2.min(self.deadline - state.physics_step) {
+                if self.recovery_step(&mut state, ceiling) != Ok(ContactClassification::None)
+                    || state
+                        .min_touchdown_clearance_m
+                        .min(state.min_hull_clearance_m)
+                        < ARREST_RESERVE_M
+                    || state.fuel_kg <= 0.0
+                {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(state.velocity_mps.x.abs() <= MIN_BRAKING_SPEED_MPS)
     }
 
     pub(super) fn recovery_frame(
@@ -422,18 +518,20 @@ impl ArrivalLandingController {
             self.begin_recovery(o, ceiling)?;
             if matches!(self.no_plan_recovery, RecoveryPhase::Arrest) && recovered(o) {
                 // The complete initial bank already failed at exactly this
-                // upright, arrested observation. Hold without a duplicate search.
-                let feedback = self.selection.no_plan_recovery.as_mut().unwrap();
-                self.no_plan_recovery = RecoveryPhase::Hold {
-                    altitude_m: o.position_m.y,
-                };
-                feedback.vertical_hold = true;
+                // upright, arrested observation. Reuse the initial horizontal probes.
+                self.no_plan_recovery = RecoveryPhase::ChooseHold;
+                if let Some(frame) = self.brake_after_arrest(o, ceiling)? {
+                    return Ok(Some(frame));
+                }
             }
         }
         match self.no_plan_recovery {
-            RecoveryPhase::Brake { sign, handoff_tick } if o.physics_step < handoff_tick => {
-                if let Some(command) = horizontal_brake(o, sign) {
-                    return Ok(Some(frame_with_phase(command, "no_plan_horizontal_brake")));
+            RecoveryPhase::Brake {
+                attitude,
+                handoff_tick,
+            } if o.physics_step < handoff_tick => {
+                if let Some(frame) = brake_frame(o, attitude) {
+                    return Ok(Some(frame));
                 }
                 // A changed live state may have exhausted its horizontal speed.
                 // The retry still starts at the observed state.
@@ -459,10 +557,22 @@ impl ArrivalLandingController {
             }
             _ => {}
         }
-        if let RecoveryPhase::Hold { altitude_m } = self.no_plan_recovery {
+        if matches!(self.no_plan_recovery, RecoveryPhase::ChooseHold) {
+            self.choose_hold(o, ceiling)?;
+        }
+        if let RecoveryPhase::Hold {
+            altitude_m,
+            damp_drift,
+        } = self.no_plan_recovery
+        {
+            let phase = if damp_drift {
+                "no_plan_drift_brake_hold"
+            } else {
+                "no_plan_vertical_hold"
+            };
             return Ok(Some(frame_with_phase(
-                vertical_command(&self.ctx, o, Some(altitude_m)),
-                "no_plan_vertical_hold",
+                hold_command(&self.ctx, o, altitude_m, damp_drift),
+                phase,
             )));
         }
         Ok(None)

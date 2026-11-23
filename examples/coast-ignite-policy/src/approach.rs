@@ -1378,6 +1378,35 @@ mod tests {
         .unwrap()
     }
 
+    fn sequential_episode(scenario: &ScenarioSpec) -> ApproachEpisode {
+        ApproachEpisode::new(
+            &json(scenario).unwrap(),
+            &json(&scripted_braking_grid()).unwrap(),
+            false,
+            None,
+            None,
+            false,
+            true,
+        )
+        .unwrap()
+    }
+
+    fn late_steep_undershoot_21() -> ScenarioSpec {
+        let mut scenario =
+            retrograde_scenario(147.11977350546675, -48.374807386839024, 522.2197426542438);
+        scenario.initial_state.position_m.x = -1013.0128126379523;
+        scenario.sim.sample_hz = Some(120);
+        scenario.seed = 11_736_309;
+        scenario
+    }
+
+    fn safe_vertical_landing_scenario() -> ScenarioSpec {
+        let mut scenario = retrograde_scenario(0.0, -30.0, 800.0);
+        scenario.initial_state.position_m.x = 0.0;
+        scenario.sim.sample_hz = Some(120);
+        scenario
+    }
+
     fn admit_test_prefix(
         py: Python<'_>,
         e: &mut ApproachEpisode,
@@ -1668,6 +1697,299 @@ mod tests {
     }
 
     #[test]
+    fn sequential_reject_guard_commits_tick_300_landing_before_tick_360_crash() {
+        Python::attach(|py| {
+            let mut e = sequential_episode(&late_steep_undershoot_21());
+            e.sequential_start(py, 300, 24_000_000, false).unwrap();
+            let origin = e.last_observation.clone();
+            assert_eq!(origin.physics_step, 300);
+            assert!((origin.position_m.x + 645.2133788742904).abs() < 1e-9);
+            assert!((origin.position_m.y - 370.52428668714634).abs() < 1e-9);
+            assert!((origin.velocity_mps.y + 72.89980738683889).abs() < 1e-9);
+
+            let empty: serde_json::Value = decode(
+                &e.sequential_catalog(
+                    py,
+                    r#"{"lateral":null,"min_time_gain_s":1000.0}"#,
+                    BANK,
+                    24_000_000,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            assert!(
+                empty["endpoints"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|row| row["status"] != "reached")
+            );
+
+            let receipt: serde_json::Value =
+                decode(&e.sequential_reject(py, 24_000_000).unwrap()).unwrap();
+            let guard = &receipt["rejection_guard"];
+            assert_eq!(guard["decision"], "commit_current");
+            assert_eq!(guard["reason"], "one_interval_delayed_direct_did_not_land");
+            assert_eq!(guard["origin_tick"], 300);
+            assert_eq!(guard["direct_landed"], true);
+
+            let info = e.info().unwrap();
+            let transition = &info["sequential"]["transitions"][1];
+            let direct = &transition["selection"]["direct"];
+            assert_eq!(direct["origin_tick"], 300);
+            assert_eq!(direct["handoff"]["physics_step"], 300);
+            assert_eq!(direct["landed"], true);
+            assert_eq!(direct["outcome"], "landed_on_target");
+            assert_eq!(direct["mission"], "success");
+            assert_eq!(
+                guard["direct_execution_ceiling"],
+                direct["execution_ceiling"]
+            );
+            assert!(
+                direct["execution_ceiling"].as_u64().unwrap()
+                    >= direct["branch_work"].as_u64().unwrap()
+            );
+            assert_eq!(
+                transition["selection"]["attempts"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                0
+            );
+
+            let delayed = &guard["delayed_direct"];
+            assert_eq!(delayed["origin_tick"], 300);
+            assert_eq!(delayed["handoff"]["physics_step"], 360);
+            assert_eq!(delayed["landed"], false);
+            assert_eq!(delayed["outcome"], "crashed");
+            assert_eq!(delayed["mission"], "failed_crash");
+            assert_eq!(guard["delayed_preview_work"], delayed["branch_work"]);
+
+            assert!(e.native_success);
+            assert!(e.last_stop.is_some());
+            assert_eq!(e.handoff.as_ref().unwrap().physics_step, 300);
+            assert_eq!(
+                e.last_observation.physics_step,
+                direct["physical_steps"].as_u64().unwrap()
+            );
+            assert_eq!(
+                (ORIGINAL_FUEL_KG - e.last_observation.fuel_kg).to_bits(),
+                direct["fuel_kg"].as_f64().unwrap().to_bits()
+            );
+            assert!(e.work_used() <= 24_000_000);
+            assert_eq!(receipt["work_used"].as_u64(), Some(e.work_used()));
+            assert_eq!(transition["rejection_guard"], *guard);
+            assert_eq!(transition["selection"]["direct"], *direct);
+            assert_eq!(
+                info["sequential_preview_steps"].as_u64().unwrap(),
+                direct["branch_work"].as_u64().unwrap() + delayed["branch_work"].as_u64().unwrap()
+            );
+            let finished: serde_json::Value = decode(&e.finish_json().unwrap()).unwrap();
+            assert_eq!(
+                finished["summary"]["final_state"]["physical_outcome"],
+                "landed_on_target"
+            );
+            assert_eq!(
+                finished["summary"]["final_state"]["mission_outcome"],
+                "success"
+            );
+        });
+    }
+
+    #[test]
+    fn sequential_reject_guard_keeps_a_real_safe_60_tick_retry() {
+        let scenario = safe_vertical_landing_scenario();
+        Python::attach(|py| {
+            let mut e = sequential_episode(&scenario);
+            e.sequential_start(py, 0, 24_000_000, false).unwrap();
+            let origin = e.last_observation.clone();
+            let empty: serde_json::Value = decode(
+                &e.sequential_catalog(
+                    py,
+                    r#"{"lateral":null,"min_time_gain_s":1000.0}"#,
+                    BANK,
+                    24_000_000,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            assert!(
+                empty["endpoints"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|row| row["status"] != "reached")
+            );
+
+            let receipt: serde_json::Value =
+                decode(&e.sequential_reject(py, 24_000_000).unwrap()).unwrap();
+            let guard = &receipt["rejection_guard"];
+            assert_eq!(guard["decision"], "continue_retry");
+            assert_eq!(guard["reason"], "one_interval_delayed_direct_landed");
+            assert_eq!(guard["direct_landed"], true);
+            assert_eq!(guard["delayed_direct"]["landed"], true);
+            assert_eq!(guard["delayed_direct"]["handoff"]["physics_step"], 60);
+            assert_eq!(guard["delayed_direct"]["origin_tick"], 0);
+            assert_eq!(receipt["observation"]["physics_step"], 60);
+            assert_eq!(e.last_observation.physics_step, 60);
+            assert_eq!(e.last_observation.sim_time_s, 0.5);
+            assert_eq!(e.last_observation.fuel_kg, origin.fuel_kg);
+            assert_eq!(
+                e.last_observation,
+                serde_json::from_value(guard["delayed_direct"]["handoff"].clone()).unwrap()
+            );
+            assert!(e.last_stop.is_none() && e.controller.is_none());
+            let info = e.info().unwrap();
+            assert_eq!(
+                info["sequential"]["transitions"][1]["rejection_guard"],
+                *guard
+            );
+            assert!(e.sequential_catalog(py, TIME_REQ, BANK, 24_000_000).is_ok());
+        });
+    }
+
+    #[test]
+    fn sequential_reject_guard_retries_when_current_direct_is_infeasible() {
+        Python::attach(|py| {
+            let mut e = sequential_episode(&late_steep_undershoot_21());
+            e.sequential_start(py, 360, 24_000_000, false).unwrap();
+            let origin = e.last_observation.clone();
+            assert_eq!(origin.physics_step, 360);
+            let empty: serde_json::Value = decode(
+                &e.sequential_catalog(
+                    py,
+                    r#"{"lateral":null,"min_time_gain_s":1000.0}"#,
+                    BANK,
+                    24_000_000,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            assert!(
+                empty["endpoints"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|row| row["status"] != "reached")
+            );
+
+            let receipt: serde_json::Value =
+                decode(&e.sequential_reject(py, 24_000_000).unwrap()).unwrap();
+            let guard = &receipt["rejection_guard"];
+            assert_eq!(guard["decision"], "continue_retry");
+            assert_eq!(guard["reason"], "current_direct_not_landed");
+            assert_eq!(guard["origin_tick"], 360);
+            assert_eq!(guard["direct_landed"], false);
+            let info = e.info().unwrap();
+            let transition = &info["sequential"]["transitions"][1];
+            assert_eq!(transition["selection"]["direct"]["landed"], false);
+            assert_eq!(transition["selection"]["direct"]["outcome"], "crashed");
+            assert!(guard["delayed_direct"].is_null());
+            assert_eq!(guard["delayed_preview_work"], 0);
+
+            assert_eq!(receipt["observation"]["physics_step"], 420);
+            assert_eq!(e.last_observation.physics_step, 420);
+            assert_eq!(e.last_observation.sim_time_s, 3.5);
+            assert_eq!(e.last_observation.fuel_kg, origin.fuel_kg);
+            assert!(e.last_stop.is_none() && !e.native_success);
+            assert_eq!(receipt["work_used"].as_u64(), Some(e.work_used()));
+            assert_eq!(transition["rejection_guard"], *guard);
+            assert!(e.sequential_catalog(py, TIME_REQ, BANK, 24_000_000).is_ok());
+        });
+    }
+
+    #[test]
+    fn sequential_reject_guard_preserves_current_landing_when_future_preview_is_limited() {
+        const LARGE_LIMIT: u64 = 24_000_000;
+        let scenario = safe_vertical_landing_scenario();
+        let request = r#"{"lateral":null,"min_time_gain_s":1000.0}"#;
+        let (work_before_direct, direct_branch_work) = Python::attach(|py| {
+            let mut probe = sequential_episode(&scenario);
+            probe.sequential_start(py, 300, LARGE_LIMIT, false).unwrap();
+            probe
+                .sequential_catalog(py, request, BANK, LARGE_LIMIT)
+                .unwrap();
+            let before_direct = probe.work_used();
+            let direct: serde_json::Value =
+                decode(&probe.sequential_preview(py, None, LARGE_LIMIT).unwrap()).unwrap();
+            assert_eq!(direct["landed"], true);
+            (before_direct, direct["branch_work"].as_u64().unwrap())
+        });
+        let direct_ceiling = direct_branch_work + direct_branch_work / 2;
+        let limit = work_before_direct + 2 * direct_ceiling;
+        assert!(limit < LARGE_LIMIT);
+
+        Python::attach(|py| {
+            let mut e = sequential_episode(&scenario);
+            e.sequential_start(py, 300, limit, false).unwrap();
+            e.sequential_catalog(py, request, BANK, limit).unwrap();
+            assert_eq!(e.work_used(), work_before_direct);
+            let direct: serde_json::Value =
+                decode(&e.sequential_preview(py, None, limit).unwrap()).unwrap();
+            assert_eq!(
+                direct["landed"], true,
+                "low-budget direct={direct}, pre={work_before_direct}, branch={direct_branch_work}, limit={limit}"
+            );
+            assert_eq!(direct["branch_work"], direct_branch_work);
+            assert_eq!(direct["execution_ceiling"].as_u64(), Some(direct_ceiling));
+
+            let receipt: serde_json::Value =
+                decode(&e.sequential_reject(py, limit).unwrap()).unwrap();
+            let guard = &receipt["rejection_guard"];
+            assert_eq!(guard["decision"], "commit_current");
+            assert_eq!(guard["reason"], "delayed_preview_work_limited");
+            assert_eq!(guard["direct_landed"], true);
+            assert_eq!(
+                guard["direct_execution_ceiling"],
+                direct["execution_ceiling"]
+            );
+            let delayed_ceiling =
+                (limit - work_before_direct - direct_branch_work - direct_ceiling) / 2;
+            let delayed_work = guard["delayed_preview_work"].as_u64().unwrap();
+            assert!(delayed_ceiling >= POLICY_TICKS + COMMAND_TICKS);
+            assert!(delayed_work > 0 && delayed_work <= delayed_ceiling);
+            assert!(guard["delayed_direct"].is_null());
+            assert_eq!(
+                receipt["observation"]["physics_step"],
+                direct["physical_steps"]
+            );
+            assert_eq!(
+                e.last_observation.physics_step,
+                direct["physical_steps"].as_u64().unwrap()
+            );
+            assert!(e.native_success);
+            assert_eq!(
+                (ORIGINAL_FUEL_KG - e.last_observation.fuel_kg).to_bits(),
+                direct["fuel_kg"].as_f64().unwrap().to_bits()
+            );
+            assert!(e.work_used() <= limit);
+            assert_eq!(receipt["work_used"].as_u64(), Some(e.work_used()));
+
+            let info = e.info().unwrap();
+            assert_eq!(
+                info["sequential_preview_steps"].as_u64().unwrap(),
+                direct_branch_work + delayed_work
+            );
+            assert_eq!(
+                e.work_used(),
+                info["physics_steps"].as_u64().unwrap()
+                    + info["forecast_steps"].as_u64().unwrap()
+                    + info["course_forecast_steps"].as_u64().unwrap()
+                    + info["sequential_preview_steps"].as_u64().unwrap()
+            );
+            assert_eq!(
+                info["sequential"]["transitions"][1]["rejection_guard"],
+                *guard
+            );
+            let finished: serde_json::Value = decode(&e.finish_json().unwrap()).unwrap();
+            assert_eq!(
+                finished["summary"]["final_state"]["physical_outcome"],
+                "landed_on_target"
+            );
+        });
+    }
+
+    #[test]
     fn sequential_single_decision_comparator_declines_into_same_tick_commit() {
         Python::attach(|py| {
             let mut baseline = sequential_fixture(false);
@@ -1683,14 +2005,23 @@ mod tests {
             assert!(baseline.sequential_reject(py, SEQ_LIMIT).is_err());
             let preview: serde_json::Value =
                 decode(&baseline.sequential_preview(py, None, SEQ_LIMIT).unwrap()).unwrap();
-            baseline
-                .sequential_decline_and_commit(py, SEQ_LIMIT)
-                .unwrap();
+            let receipt: serde_json::Value = decode(
+                &baseline
+                    .sequential_decline_and_commit(py, SEQ_LIMIT)
+                    .unwrap(),
+            )
+            .unwrap();
+            assert!(receipt.get("rejection_guard").is_none());
             let info = baseline.info().unwrap();
             assert_eq!(info["handoff"]["physics_step"], 60);
             assert_eq!(
                 info["sequential"]["transitions"][1]["action"],
                 "decline_and_commit"
+            );
+            assert!(
+                info["sequential"]["transitions"][1]
+                    .get("rejection_guard")
+                    .is_none()
             );
             assert_eq!(
                 info["sequential"]["geometry"]["commands_sha256"],
@@ -1720,7 +2051,15 @@ mod tests {
                 assert_eq!(info["faulted"], true);
                 assert!(info["fault_reason"].as_str().is_some());
                 assert_eq!(info["physics_steps"], 60);
-                assert!(e.work_used() <= limit && e.work_used() >= limit - 2);
+                let work_used = e.work_used();
+                assert!(work_used <= limit && work_used > origin.physics_step);
+                assert_eq!(info["work_used"].as_u64(), Some(work_used));
+                if limit == 61 {
+                    assert!(work_used >= limit - 2);
+                } else {
+                    assert!(work_used < limit - 2);
+                    assert!(info["sequential_preview_steps"].as_u64().unwrap() > 0);
+                }
                 assert_eq!(e.last_observation, origin);
                 assert!(e.sequential_wait(py, limit).is_err());
             }

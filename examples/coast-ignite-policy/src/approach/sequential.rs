@@ -79,11 +79,30 @@ struct Trial {
     handoff: Observation,
     branch_work: u64,
     work_used: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    execution_ceiling: Option<u64>,
     #[serde(flatten)]
     metrics: Metrics,
 }
 
+struct PreviewFacts {
+    outcome: PhysicalOutcome,
+    mission: MissionOutcome,
+    stop: BoundedRunStopCauseV1,
+}
+
+struct PreviewAccounting {
+    branch_work: u64,
+    execution_ceiling: Option<u64>,
+}
+
 impl Trial {
+    fn is_verified_landing(&self) -> bool {
+        self.landed
+            && self.outcome == PhysicalOutcome::LandedOnTarget
+            && self.mission == MissionOutcome::Success
+    }
+
     fn comparable_to(&self, direct: &Self) -> bool {
         let a = &self.metrics;
         let d = &direct.metrics;
@@ -106,6 +125,47 @@ struct RequestReview {
     direct: Option<Trial>,
     attempts: Vec<Trial>,
     selected_endpoint_id: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    skipped_previews: Vec<SkippedPreview>,
+}
+
+#[derive(Clone, Serialize)]
+struct SkippedPreview {
+    endpoint_id: String,
+    reason: String,
+    work_used: u64,
+}
+
+#[derive(Clone, Serialize)]
+struct RejectionGuard {
+    decision: RejectionDecision,
+    reason: RejectionReason,
+    origin_tick: u64,
+    direct_landed: bool,
+    direct_execution_ceiling: u64,
+    delayed_direct: Option<Trial>,
+    delayed_stop: Option<BoundedRunStopCauseV1>,
+    delayed_outcome: Option<PhysicalOutcome>,
+    delayed_mission: Option<MissionOutcome>,
+    delayed_preview_work: u64,
+}
+
+#[derive(Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum RejectionDecision {
+    ContinueRetry,
+    CommitCurrent,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RejectionReason {
+    CurrentDirectNotLanded,
+    OneIntervalDelayedDirectLanded,
+    OneIntervalDelayedDirectDidNotLand,
+    RejectionCoastTerminatesBeforeHandoff,
+    InsufficientWorkForDelayedPreview,
+    DelayedPreviewWorkLimited,
 }
 
 pub(super) struct Session {
@@ -169,19 +229,30 @@ impl ApproachEpisode {
         observation: Observation,
         work_before: u64,
         selection: Option<RequestReview>,
+        rejection_guard: Option<RejectionGuard>,
     ) -> PyResult<String> {
         let work = self.work_used();
         let end = &self.last_observation;
-        let record = value!({
+        let rejection_guard = rejection_guard
+            .as_ref()
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(error)?;
+        let mut record = value!({
             "action": action, "start_tick": observation.physics_step, "end_tick": end.physics_step,
             "observation": observation, "next_observation": end, "work_before": work_before,
             "work_after": work, "selection": selection, "stop": self.last_stop,
         });
+        if let Some(guard) = &rejection_guard {
+            record["rejection_guard"] = guard.clone();
+        }
         self.sequential.as_mut().unwrap().transitions.push(record);
-        json(
-            &value!({"observation":end, "stop":self.last_stop, "work_used":work,
-            "applied":self.course.is_some(), "faulted":self.faulted}),
-        )
+        let mut receipt = value!({"observation":end, "stop":self.last_stop, "work_used":work,
+            "applied":self.course.is_some(), "faulted":self.faulted});
+        if let Some(guard) = rejection_guard {
+            receipt["rejection_guard"] = guard;
+        }
+        json(&receipt)
     }
 
     pub(super) fn start_sequential(
@@ -237,7 +308,7 @@ impl ApproachEpisode {
                 }
             }
         }
-        self.transition_receipt("start", initial, 0, None)
+        self.transition_receipt("start", initial, 0, None, None)
     }
 
     pub(super) fn open_request(
@@ -280,6 +351,7 @@ impl ApproachEpisode {
             direct: None,
             attempts: Vec::new(),
             selected_endpoint_id: None,
+            skipped_previews: Vec::new(),
         });
         Ok(raw)
     }
@@ -322,6 +394,56 @@ impl ApproachEpisode {
         })
     }
 
+    fn trial_from_preview(
+        &self,
+        branch: &Self,
+        origin_tick: u64,
+        endpoint_id: Option<&str>,
+        accounting: PreviewAccounting,
+        facts: PreviewFacts,
+    ) -> PyResult<Trial> {
+        Ok(Trial {
+            origin_tick,
+            endpoint_id: endpoint_id.map(str::to_owned),
+            landed: branch.native_success,
+            outcome: facts.outcome,
+            mission: facts.mission,
+            stop: facts.stop,
+            handoff: branch
+                .handoff
+                .clone()
+                .ok_or_else(|| error("completed preview has no Poly handoff"))?,
+            branch_work: accounting.branch_work,
+            work_used: self.work_used(),
+            execution_ceiling: accounting.execution_ceiling,
+            metrics: branch.seq()?.geometry.metrics(&branch.last_observation),
+        })
+    }
+
+    fn record_skipped_preview(
+        &mut self,
+        endpoint_id: &str,
+        reason: &str,
+        work_used: u64,
+    ) -> PyResult<String> {
+        let record = SkippedPreview {
+            endpoint_id: endpoint_id.to_owned(),
+            reason: reason.to_owned(),
+            work_used,
+        };
+        self.sequential
+            .as_mut()
+            .and_then(|session| session.pending.as_mut())
+            .ok_or_else(|| error("skipped preview has no pending request"))?
+            .skipped_previews
+            .push(record);
+        json(&value!({
+            "preview_skipped": true,
+            "reason": reason,
+            "work_used": work_used,
+        }))
+    }
+
     pub(super) fn preview_request(
         &mut self,
         py: Python<'_>,
@@ -339,13 +461,15 @@ impl ApproachEpisode {
         {
             return json(direct);
         }
+        let single = self.seq()?.single_decision_baseline;
         let prefix = if let Some(id) = id {
             if r.direct.is_none()
                 || r.selected_endpoint_id.is_some()
-                || r.attempts.len() >= 6
+                || r.attempts.len() + r.skipped_previews.len() >= 6
                 || r.attempts
                     .iter()
                     .any(|a| a.endpoint_id.as_deref() == Some(id))
+                || r.skipped_previews.iter().any(|a| a.endpoint_id == id)
             {
                 return Err(error(
                     "preview requires the direct comparator and a new eligible candidate",
@@ -360,8 +484,35 @@ impl ApproachEpisode {
         } else {
             None
         };
+        let direct_probe_ceiling =
+            id.is_none() && !single && r.direct.is_none() && r.selected_endpoint_id.is_none();
+        let work_available = limit.saturating_sub(self.work_used());
+        let fallback_reserve = if id.is_some() && !single {
+            self.seq()?
+                .pending
+                .as_ref()
+                .and_then(|r| r.direct.as_ref())
+                .filter(|direct| direct.is_verified_landing())
+                .and_then(|direct| direct.execution_ceiling)
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let available = if direct_probe_ceiling {
+            work_available / 2
+        } else {
+            work_available.saturating_sub(fallback_reserve)
+        };
+        if fallback_reserve > 0 && available < COMMAND_TICKS {
+            let endpoint_id =
+                id.ok_or_else(|| error("fallback-preserving preview has no endpoint"))?;
+            return self.record_skipped_preview(
+                endpoint_id,
+                "insufficient_work_preserving_direct_fallback",
+                0,
+            );
+        }
         let mut branch = self.fork_for_preview()?;
-        let available = limit.saturating_sub(self.work_used());
         let result = (|| {
             if let Some(prefix) = prefix {
                 branch.fly_prefix(py, prefix, available)?;
@@ -380,23 +531,42 @@ impl ApproachEpisode {
             Ok(result.summary)
         })();
         let branch_work = branch.work_used();
+        if fallback_reserve > 0
+            && result
+                .as_ref()
+                .is_err_and(|err| is_preview_budget_error(py, err))
+        {
+            self.sequential
+                .as_mut()
+                .ok_or_else(|| error("sequential session has not started"))?
+                .preview_work += branch_work;
+            let endpoint_id =
+                id.ok_or_else(|| error("fallback-preserving preview has no endpoint"))?;
+            return self.record_skipped_preview(
+                endpoint_id,
+                "preview_work_limit_preserving_direct_fallback",
+                branch_work,
+            );
+        }
         self.sequential.as_mut().unwrap().preview_work += branch_work;
         let summary = match result {
             Ok(x) => x,
             Err(err) => return self.fault(err),
         };
-        let trial = Trial {
-            origin_tick: self.last_observation.physics_step,
-            endpoint_id: id.map(str::to_owned),
-            landed: branch.native_success,
-            outcome: summary.final_state.physical_outcome,
-            mission: summary.final_state.mission_outcome,
-            stop: summary.stop,
-            handoff: branch.handoff.clone().unwrap(),
-            branch_work,
-            work_used: self.work_used(),
-            metrics: branch.seq()?.geometry.metrics(&branch.last_observation),
-        };
+        let trial = self.trial_from_preview(
+            &branch,
+            self.last_observation.physics_step,
+            id,
+            PreviewAccounting {
+                branch_work,
+                execution_ceiling: direct_probe_ceiling.then_some(available),
+            },
+            PreviewFacts {
+                outcome: summary.final_state.physical_outcome,
+                mission: summary.final_state.mission_outcome,
+                stop: summary.stop,
+            },
+        )?;
         let r = self.sequential.as_mut().unwrap().pending.as_mut().unwrap();
         if let Some(id) = id {
             if trial.comparable_to(r.direct.as_ref().unwrap()) {
@@ -409,6 +579,194 @@ impl ApproachEpisode {
         json(&trial)
     }
 
+    fn coast_one_policy_interval(
+        &mut self,
+        py: Python<'_>,
+        limit: u64,
+        origin: &Observation,
+    ) -> PyResult<()> {
+        self.maneuver.transition(0, origin);
+        // Core integrates attitude continuously across the angle seam. Only the
+        // hold command needs a bounded, equivalent target.
+        if self.course.is_some()
+            && let Some(held) = &mut self.maneuver.held_attitude_rad
+            && held.abs() > std::f64::consts::PI
+        {
+            *held = (*held + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
+                - std::f64::consts::PI;
+        }
+        self.advance_policy_action(py, limit)
+    }
+
+    fn preview_rejection_delay(
+        &mut self,
+        py: Python<'_>,
+        origin: &Observation,
+        ceiling: u64,
+    ) -> PyResult<RejectionDelayPreview> {
+        let mut branch = self.fork_for_preview()?;
+        let result = (|| {
+            branch.coast_one_policy_interval(py, ceiling, origin)?;
+            if branch.last_stop.is_some() {
+                let (result, _) = branch.finish()?;
+                if result.summary.failure.is_some() {
+                    return Err(error(
+                        "native delayed rejection coast encountered a bounded failure",
+                    ));
+                }
+                return Ok(RejectionDelayRun::Terminal {
+                    stop: result.summary.stop,
+                    outcome: result.summary.final_state.physical_outcome,
+                    mission: result.summary.final_state.mission_outcome,
+                });
+            }
+
+            branch.commit_and_run(py, ceiling, branch.last_observation.clone())?;
+            let result = branch.episode.take().unwrap().finish().map_err(error)?;
+            if result.summary.failure.is_some() {
+                return Err(error(
+                    "native delayed continuation encountered a bounded failure",
+                ));
+            }
+            branch
+                .controller
+                .as_mut()
+                .unwrap()
+                .native_end(&branch.last_observation, (&result.summary).into())
+                .map_err(error)?;
+            Ok(RejectionDelayRun::Completed(PreviewFacts {
+                outcome: result.summary.final_state.physical_outcome,
+                mission: result.summary.final_state.mission_outcome,
+                stop: result.summary.stop,
+            }))
+        })();
+        let branch_work = branch.work_used();
+        self.sequential.as_mut().unwrap().preview_work += branch_work;
+        match result {
+            Ok(RejectionDelayRun::Completed(facts)) => Ok(RejectionDelayPreview {
+                outcome: RejectionDelayOutcome::Completed(Box::new(self.trial_from_preview(
+                    &branch,
+                    origin.physics_step,
+                    None,
+                    PreviewAccounting {
+                        branch_work,
+                        execution_ceiling: Some(ceiling.saturating_sub(POLICY_TICKS)),
+                    },
+                    facts,
+                )?)),
+                work_used: branch_work,
+            }),
+            Ok(RejectionDelayRun::Terminal {
+                stop,
+                outcome,
+                mission,
+            }) => Ok(RejectionDelayPreview {
+                outcome: RejectionDelayOutcome::Terminal {
+                    stop,
+                    outcome,
+                    mission,
+                },
+                work_used: branch_work,
+            }),
+            Err(err) if is_preview_budget_error(py, &err) => Ok(RejectionDelayPreview {
+                outcome: RejectionDelayOutcome::BudgetInsufficient,
+                work_used: branch_work,
+            }),
+            Err(err) => Err(err),
+        }
+    }
+
+    fn prepare_rejection_guard(
+        &mut self,
+        py: Python<'_>,
+        limit: u64,
+        origin: &Observation,
+    ) -> PyResult<RejectionGuard> {
+        if self
+            .seq()?
+            .pending
+            .as_ref()
+            .is_some_and(|request| request.direct.is_none())
+        {
+            self.preview_request(py, None, limit)?;
+        }
+        let (direct_origin_tick, direct_handoff_matches, direct_landed, direct_ceiling) = {
+            let direct = self
+                .seq()?
+                .pending
+                .as_ref()
+                .and_then(|request| request.direct.as_ref())
+                .ok_or_else(|| error("rejection guard did not retain its direct preview"))?;
+            (
+                direct.origin_tick,
+                direct.handoff == *origin,
+                direct.is_verified_landing(),
+                direct.execution_ceiling,
+            )
+        };
+        if direct_origin_tick != origin.physics_step || !direct_handoff_matches {
+            return Err(error(
+                "rejection guard direct preview does not bind the current handoff",
+            ));
+        }
+
+        let mut guard = RejectionGuard {
+            decision: RejectionDecision::ContinueRetry,
+            reason: RejectionReason::CurrentDirectNotLanded,
+            origin_tick: origin.physics_step,
+            direct_landed,
+            direct_execution_ceiling: direct_ceiling.unwrap_or(0),
+            delayed_direct: None,
+            delayed_stop: None,
+            delayed_outcome: None,
+            delayed_mission: None,
+            delayed_preview_work: 0,
+        };
+
+        if direct_landed {
+            let direct_ceiling = direct_ceiling
+                .ok_or_else(|| error("verified direct preview has no live execution ceiling"))?;
+            let remaining = limit.saturating_sub(self.work_used());
+            let delayed_ceiling = remaining.saturating_sub(direct_ceiling) / 2;
+            if delayed_ceiling < POLICY_TICKS + COMMAND_TICKS {
+                guard.decision = RejectionDecision::CommitCurrent;
+                guard.reason = RejectionReason::InsufficientWorkForDelayedPreview;
+            } else {
+                let preview = self.preview_rejection_delay(py, origin, delayed_ceiling)?;
+                guard.delayed_preview_work = preview.work_used;
+                match preview.outcome {
+                    RejectionDelayOutcome::Completed(delayed) => {
+                        if delayed.is_verified_landing() {
+                            guard.decision = RejectionDecision::ContinueRetry;
+                            guard.reason = RejectionReason::OneIntervalDelayedDirectLanded;
+                        } else {
+                            guard.decision = RejectionDecision::CommitCurrent;
+                            guard.reason = RejectionReason::OneIntervalDelayedDirectDidNotLand;
+                        }
+                        guard.delayed_direct = Some(*delayed);
+                    }
+                    RejectionDelayOutcome::Terminal {
+                        stop,
+                        outcome,
+                        mission,
+                    } => {
+                        guard.decision = RejectionDecision::CommitCurrent;
+                        guard.reason = RejectionReason::RejectionCoastTerminatesBeforeHandoff;
+                        guard.delayed_stop = Some(stop);
+                        guard.delayed_outcome = Some(outcome);
+                        guard.delayed_mission = Some(mission);
+                    }
+                    RejectionDelayOutcome::BudgetInsufficient => {
+                        guard.decision = RejectionDecision::CommitCurrent;
+                        guard.reason = RejectionReason::DelayedPreviewWorkLimited;
+                    }
+                }
+            }
+        }
+
+        Ok(guard)
+    }
+
     pub(super) fn sequential_action(
         &mut self,
         py: Python<'_>,
@@ -417,10 +775,30 @@ impl ApproachEpisode {
         limit: u64,
     ) -> PyResult<String> {
         self.check_sequential(limit)?;
-        let review = self.seq()?.pending.as_ref();
-        let before = review.map_or_else(|| self.work_used(), |r| r.work_before);
+        let before = self
+            .seq()?
+            .pending
+            .as_ref()
+            .map_or_else(|| self.work_used(), |r| r.work_before);
         let origin = self.last_observation.clone();
         let single = self.seq()?.single_decision_baseline;
+        let rejection_guard = if action == "reject" && !single {
+            let pending = self
+                .seq()?
+                .pending
+                .as_ref()
+                .ok_or_else(|| error("rejection guard needs a bound correction request"))?;
+            if pending.selected_endpoint_id.is_some() {
+                return Err(error("cannot reject a request with an admitted endpoint"));
+            }
+            match self.prepare_rejection_guard(py, limit, &origin) {
+                Ok(guard) => Some(guard),
+                Err(err) => return self.fault(err),
+            }
+        } else {
+            None
+        };
+        let review = self.seq()?.pending.as_ref();
         let result = match (action, review) {
             ("apply", Some(r)) if id.is_some() && r.selected_endpoint_id.as_deref() == id => {
                 let prefix = self
@@ -439,22 +817,20 @@ impl ApproachEpisode {
                 self.commit_and_run(py, limit, origin.clone())
             }
             ("reject", Some(r)) if !single && r.selected_endpoint_id.is_none() => {
-                self.maneuver.transition(0, &origin);
-                self.advance_policy_action(py, limit)
-            }
-            ("wait", None) if !single => {
-                self.maneuver.transition(0, &origin);
-                // Core integrates attitude continuously across the angle seam.
-                // Only the hold command needs a bounded, equivalent target.
-                if self.course.is_some()
-                    && let Some(held) = &mut self.maneuver.held_attitude_rad
-                    && held.abs() > std::f64::consts::PI
+                if rejection_guard
+                    .as_ref()
+                    .is_some_and(|guard| guard.decision == RejectionDecision::CommitCurrent)
                 {
-                    *held = (*held + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
-                        - std::f64::consts::PI;
+                    let direct_ceiling = rejection_guard
+                        .as_ref()
+                        .map_or(0, |guard| guard.direct_execution_ceiling);
+                    let live_ceiling = self.work_used().saturating_add(direct_ceiling);
+                    self.commit_and_run(py, live_ceiling, origin.clone())
+                } else {
+                    self.coast_one_policy_interval(py, limit, &origin)
                 }
-                self.advance_policy_action(py, limit)
             }
+            ("wait", None) if !single => self.coast_one_policy_interval(py, limit, &origin),
             ("commit", None) => self.commit_and_run(py, limit, origin.clone()),
             _ => {
                 return Err(error(
@@ -467,6 +843,44 @@ impl ApproachEpisode {
         }
         self.course_catalog = None;
         let selection = self.sequential.as_mut().unwrap().pending.take();
-        self.transition_receipt(action, origin, before, selection)
+        self.transition_receipt(action, origin, before, selection, rejection_guard)
     }
+}
+
+struct RejectionDelayPreview {
+    outcome: RejectionDelayOutcome,
+    work_used: u64,
+}
+
+enum RejectionDelayOutcome {
+    Completed(Box<Trial>),
+    Terminal {
+        stop: BoundedRunStopCauseV1,
+        outcome: PhysicalOutcome,
+        mission: MissionOutcome,
+    },
+    BudgetInsufficient,
+}
+
+enum RejectionDelayRun {
+    Completed(PreviewFacts),
+    Terminal {
+        stop: BoundedRunStopCauseV1,
+        outcome: PhysicalOutcome,
+        mission: MissionOutcome,
+    },
+}
+
+fn is_preview_budget_error(py: Python<'_>, err: &PyErr) -> bool {
+    err.is_instance_of::<PyValueError>(py)
+        && err
+            .value(py)
+            .getattr("args")
+            .and_then(|args| args.extract::<(String,)>())
+            .is_ok_and(|(message,)| {
+                matches!(
+                    message.as_str(),
+                    "cumulative approach work limit exhausted" | "landing forecast resource limit"
+                )
+            })
 }

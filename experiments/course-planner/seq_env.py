@@ -65,22 +65,30 @@ def try_correction(ep, state, action, single_decision_baseline):
     request = requested_course(action, state)
     catalog = json.loads(ep.sequential_catalog(json.dumps(request), BANK, LIMIT))
     endpoints = shortlist(catalog)
+    skipped = []
+    preview_count = 0
     if endpoints:
         direct = json.loads(ep.sequential_preview(None, LIMIT))
         if direct["origin_tick"] != state["physics_step"]:
             raise ValueError("direct preview started from a different live state")
-        for count, endpoint in enumerate(endpoints, 1):
+        for endpoint in endpoints:
             key = endpoint["endpoint_id"]
             preview = json.loads(ep.sequential_preview(key, LIMIT))
+            if preview.get("preview_skipped"):
+                skipped.append(dict(endpoint_id=key, reason=preview["reason"],
+                                    work_used=preview["work_used"]))
+                break
             if preview["origin_tick"] != direct["origin_tick"] or preview["endpoint_id"] != key:
                 raise ValueError("correction preview does not bind the live decision and endpoint")
+            preview_count += 1
             if comparable(direct, preview):
                 applied = json.loads(ep.sequential_apply(key, LIMIT))
                 if applied["observation"] != endpoint["predicted_handoff"] or preview["handoff"] != endpoint["predicted_handoff"]:
                     raise ValueError("live correction diverged from the qualifying forecast")
-                return applied, True, count
+                return applied, True, preview_count, None, skipped
     reject = ep.sequential_decline_and_commit if single_decision_baseline else ep.sequential_reject
-    return json.loads(reject(LIMIT)), False, len(endpoints)
+    status = json.loads(reject(LIMIT))
+    return status, False, preview_count, status.get("rejection_guard"), skipped
 
 
 def finish_outcome(info, final, trace, landing=None):
@@ -135,13 +143,16 @@ def drive(ex, cell, offset, decide, *, files=(), capture_dir=None, single_decisi
             raise ValueError("policy selected an unavailable high-level request")
         action = SEQUENTIAL_ACTIONS[action_index]
         applied, count = False, 0
+        rejection_guard, skipped_previews = None, []
         try:
             if action == "wait":
                 status = json.loads(ep.sequential_wait(LIMIT))
             elif action == "direct":
                 status = json.loads(ep.sequential_commit(LIMIT))
             else:
-                status, applied, count = try_correction(ep, state, action, single_decision_baseline)
+                status, applied, count, rejection_guard, skipped_previews = try_correction(
+                    ep, state, action, single_decision_baseline
+                )
                 used |= applied
                 rejected = not applied
         except ValueError as error:
@@ -153,9 +164,14 @@ def drive(ex, cell, offset, decide, *, files=(), capture_dir=None, single_decisi
         end = status["observation"]["physics_step"]
         if not tick < end <= HORIZON:
             raise ValueError("a sequential transition did not advance the live clock")
-        trace.append(dict(tick=tick, next_tick=end, action=action, action_index=action_index,
-                          features=x, eligible=mask, logp=logp, value=value, applied=applied,
-                          preview_count=count, work=status["work_used"]-start_work))
+        step = dict(tick=tick, next_tick=end, action=action, action_index=action_index,
+                    features=x, eligible=mask, logp=logp, value=value, applied=applied,
+                    preview_count=count, work=status["work_used"]-start_work)
+        if rejection_guard is not None:
+            step["rejection_guard"] = rejection_guard
+        if skipped_previews:
+            step["skipped_previews"] = skipped_previews
+        trace.append(step)
     if capture_dir is None:
         data = json.loads(ep.finish_json())
         summary = data["summary"]

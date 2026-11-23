@@ -4,7 +4,7 @@ The [experiment checkpoint](../../docs/airborne_rl_checkpoint.md) is the
 starting point for continuing this work. It records the original training
 runs, the repaired direct Poly baseline, the frozen-policy comparison and the
 evidence on disk. The [roadmap](../../docs/roadmap.md#next-airborne-rl-pass)
-describes the proposed generalization test.
+records the fresh generalization comparison and proposed transfer study.
 
 The [sequential planner](sequential-rl-design.md) observes the live flight on a
 2 Hz decision clock. PPO chooses to wait, request a course correction, or
@@ -12,6 +12,31 @@ commit to Poly. The native executor evaluates the correction and owns its
 actuation. Poly owns the landing. `handoff_value_study.py` is the latest
 training entry point. The earlier experiments below have distinct objectives,
 populations and protocols.
+
+## Airborne selection pass
+
+The [completed study](../../docs/airborne_selection_results.md) gives the
+measured outcomes and exact evidence root.
+
+[The prospective protocol](../../docs/airborne_selection_protocol.md) fixes
+the bounded development comparison and its conditional confirmation panel.
+`airborne_pass.py declare` takes an unused output path, the repaired native
+module, the six-policy weights file and its original scenario template. It
+freezes the Python sources and physical inputs and prints the protocol digest.
+The retained artifact paths are in the
+[November 21 checkpoint](../../docs/airborne_rl_checkpoint.md#evidence-for-continuation).
+Use the Torch environment and a normal Python interpreter with assertions
+enabled. The second command executes the copy inside that evidence root:
+
+```sh
+rtk proxy "$study_python" "$study_output/source/airborne_pass.py" run \
+  --output "$study_output" --protocol-sha256 "$declared_sha" --workers 6
+```
+
+Each arm seals a native capture. The stage then verifies archive membership,
+scenario and command bindings before recording its decision. A completed run
+has `closeout.json` with the protocol and stage-result hashes. Reading those
+receipts requires no simulator or training allocation.
 
 ## Historical one-decision pilot
 

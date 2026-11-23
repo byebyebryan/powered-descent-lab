@@ -27,9 +27,11 @@ The November 21 [experiment checkpoint](airborne_rl_checkpoint.md) records the
 current learning baseline on `experiment/course-planner`. Repaired direct Poly
 recovered 11 late starts and preserved the other 91. Six frozen PPO policies,
 direct Poly and a fixed request then landed every start on that same panel.
-The primary sequential policy saved fuel overall and used slightly more on the
-shifted families. Use the [next airborne RL pass](#next-airborne-rl-pass) for
-this track. The maintained Policy 3 and controller packs retain their own gates.
+The subsequent [fresh selection study](airborne_selection_results.md) found all
+nine strategies landed the same 143/144 starts. The primary preserved direct
+Poly's physical margins across three new families and used more fuel and time
+than fixed lateral. The [research decision](airborne_and_transfer_research.md)
+sets out the proposed flat pad-to-pad launch study.
 
 ### Controller characterization
 
@@ -1062,6 +1064,13 @@ already failed.
 ## 7. Recommended Immediate Next Step
 
 ### Next airborne RL pass
+
+The [fresh airborne comparison](airborne_selection_results.md) is complete.
+All three sequential seeds met the declared physical margins against direct
+Poly. The primary missed the adaptive value criterion against fixed lateral.
+The next experiment proposed for this track is
+[flat pad-to-pad launch selection](airborne_and_transfer_research.md#following-experiment-flat-pad-to-pad-transfer).
+The steps below record the design of the completed airborne pass.
 
 The next decision is whether a frozen high-level policy chooses a useful
 approach correction across new arrival conditions. Start with the repaired
