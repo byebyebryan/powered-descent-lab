@@ -2,7 +2,9 @@
 
 import unittest
 
-from airborne_repair_check import WITNESS_ORIGIN, _audited_witness_gate, _witness_gate, compare_rows
+from airborne_repair_check import (
+    WITNESS_ORIGIN, _audited_witness_gate, _stage_passed, _witness_gate, compare_rows,
+)
 
 
 def _record(landed, *, tape="a" * 64, steps=None):
@@ -51,6 +53,17 @@ class WitnessGateTests(unittest.TestCase):
         result = _witness_gate(candidate, self.reference, self.pairs, WITNESS_ORIGIN)
         self.assertFalse(result["passed"])
         self.assertEqual(result["candidate_target_landings"], 17)
+
+    def test_full_panel_must_repeat_every_rescue_even_after_the_witness_passes(self):
+        witness = _witness_gate(_witness_rows(self.arms), self.reference, self.pairs, WITNESS_ORIGIN)
+        self.assertTrue(witness["passed"])
+        for missing in (0, 1, 9):
+            with self.subTest(missing=missing):
+                candidate = _witness_rows(self.arms, late_landings=self.arms[:len(self.arms) - missing])
+                preservation, _ = compare_rows(candidate, self.reference, self.pairs, stage="heldout")
+                self.assertTrue(preservation["passed_no_prior_success_losses"])
+                audit = dict(passed=True, archives=1296, target_landings=1296 - missing)
+                self.assertEqual(_stage_passed(audit, preservation, witness["passed"]), missing == 0)
 
     def test_all_candidate_outcomes_need_native_verified_replay_receipts(self):
         candidate = _witness_rows(self.arms)

@@ -130,7 +130,8 @@ Each key below names a specific retained directory under the same evidence root.
 
 ## Next decision
 
-The later [airborne selection results](airborne_selection_results.md) answer
-this question for the declared fresh panel.
-
-Use an unopened set of flat airborne approach families to ask whether a frozen planner can choose a good-enough correction or direct handoff as arrival conditions change. The [roadmap](roadmap.md#next-airborne-rl-pass) sets out the comparison, measurements and decision to make before allocating another training run.
+The subsequent [airborne selection study](airborne_selection_results.md)
+tested the frozen planners on new approach families. The
+[late steep-undershoot repair](airborne_late_recovery.md) closed the shared
+miss on those exposed starts. The [roadmap](roadmap.md#next-airborne-rl-pass)
+moves the next learned decision to launch between level pads.

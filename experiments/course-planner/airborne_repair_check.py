@@ -461,6 +461,12 @@ def _audited_witness_gate(candidate_rows, reference_rows, arm_pairs, origin, aud
     return gate
 
 
+def _stage_passed(audit, preservation, witness_passed):
+    # audit_stage checks exact start and arm membership before counting landings.
+    return (witness_passed and preservation["passed_no_prior_success_losses"]
+            and audit["passed"] and 0 < audit["archives"] == audit["target_landings"])
+
+
 def _witness_receipts(rows):
     receipts = []
     for row in rows:
@@ -554,7 +560,7 @@ def run_stage(out, protocol_sha256, stage, workers):
                                protocol_sha256=protocol_sha256, stage=stage, rows=differences))
     witness_passed = (witness_gate["passed"] if stage == "witness"
                       else _validate_witness_decision(out, protocol, protocol_sha256))
-    complete = preservation["passed_no_prior_success_losses"] and witness_passed
+    complete = _stage_passed(audit, preservation, witness_passed)
     result = dict(schema="airborne-repair-stage-result-v1", stage=stage,
                   protocol_sha256=protocol_sha256, complete=complete, audit=audit,
                   outcomes_sha256=digest(table_path), program_differences_sha256=digest(diff_path),
@@ -565,7 +571,8 @@ def run_stage(out, protocol_sha256, stage, workers):
     check_hashes(protocol["files"])
     print(json.dumps(result, sort_keys=True), flush=True)
     _maybe_close(out, protocol_sha256)
-    require(complete, f"{stage} failed prior-success retention or the required witness gate")
+    require(complete, f"{stage} requires prior-success retention, a passing witness, and a verified "
+                      f"target landing for every archive ({audit['target_landings']}/{audit['archives']} landed)")
 
 
 def _maybe_close(out, protocol_sha256):
@@ -628,9 +635,11 @@ def verify_stage(out, protocol_sha256, stage):
                                           protocol["witness_origin"], audit)
                     if stage == "witness" else None)
     witness_passed = _validate_witness_decision(out, protocol, protocol_sha256)
+    require(_stage_passed(audit, preservation, witness_passed),
+            f"{stage} no longer satisfies the retention, witness and full-panel landing requirements")
     require(diffs_file.get("rows") == differences and result.get("preservation") == preservation
             and result.get("audit") == audit and result.get("witness_gate") == witness_gate
-            and result.get("complete") is True and witness_passed,
+            and result.get("complete") is True,
             f"{stage} comparison or existing archive audit no longer matches saved receipts")
     return dict(stage=stage, verified=True, audit=audit, preservation=preservation)
 

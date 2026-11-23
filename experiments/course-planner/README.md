@@ -16,7 +16,9 @@ populations and protocols.
 ## Airborne selection pass
 
 The [completed study](../../docs/airborne_selection_results.md) gives the
-measured outcomes and exact evidence root.
+measured outcomes and exact evidence root. The subsequent
+[late recovery comparison](../../docs/airborne_late_recovery.md#reproducing-the-comparison)
+records the repaired flights and the command to verify their archives.
 
 [The prospective protocol](../../docs/airborne_selection_protocol.md) fixes
 the bounded development comparison and its conditional confirmation panel.

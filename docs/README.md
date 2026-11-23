@@ -31,18 +31,19 @@ later code and documentation housekeeping does not create a new flight capture.
 
 ## Current airborne RL checkpoint
 
-Start a new course-planner investigation with the [November 21 checkpoint](airborne_rl_checkpoint.md).
-It records the controller repair, all six frozen policies against repaired direct
-Poly, earlier experiments and their learning value, retained evidence and report
-editions. The [roadmap](roadmap.md#next-airborne-rl-pass) links the follow-up
-and its proposed successor.
-The [research decision](airborne_and_transfer_research.md) records the comparison
-behind this test and the proposed first flat pad-to-pad launch experiment.
-The [airborne selection results](airborne_selection_results.md) close the
-[prospective comparison](airborne_selection_protocol.md). All nine arms landed
-the same 143/144 fresh starts. Fixed lateral used less fuel than the primary.
-The [late steep-undershoot repair](airborne_late_recovery.md) follows the shared
-miss through the landing controller and the sequential request executor.
+All nine strategies landed the same 143/144 fresh starts in the
+[airborne selection study](airborne_selection_results.md). The fixed lateral
+request saved more fuel and time than the primary PPO. After the
+[late steep-undershoot repair](airborne_late_recovery.md), all nine landed
+144/144 on the exposed panel. One development flight still timed out after two
+deliberate waits. The [next experiment](roadmap.md#next-airborne-rl-pass) keeps
+the repaired landing controller and compares arc heights at liftoff.
+
+The [November 21 checkpoint](airborne_rl_checkpoint.md) records the earlier
+training runs, six frozen policies and retained reports. The
+[research decision](airborne_and_transfer_research.md) and
+[selection protocol](airborne_selection_protocol.md) record the rationale and
+criteria for the fresh comparison.
 
 ## Current controller checkpoint
 

@@ -41,6 +41,8 @@ landed the same 48/48 high-fast overshoot starts, 48/48 slow crossings and
 miss, `heldout-steep-undershoot-21` late, direct Poly timed out. Fixed lateral,
 fixed time, sequential 419 and sequential 773 crashed. The other four policies
 timed out. The early exposure of this arc landed with all arms.
+The subsequent [recovery study](airborne_late_recovery.md) explains the shared
+miss and records the repair on the same inputs.
 
 Differences are per shared target landing against direct Poly. Work is the
 ratio of mean charged simulation steps across all starts, including forecasts.

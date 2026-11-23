@@ -27,11 +27,13 @@ The November 21 [experiment checkpoint](airborne_rl_checkpoint.md) records the
 current learning baseline on `experiment/course-planner`. Repaired direct Poly
 recovered 11 late starts and preserved the other 91. Six frozen PPO policies,
 direct Poly and a fixed request then landed every start on that same panel.
-The subsequent [fresh selection study](airborne_selection_results.md) found all
-nine strategies landed the same 143/144 starts. The primary preserved direct
-Poly's physical margins across three new families and used more fuel and time
-than fixed lateral. The [research decision](airborne_and_transfer_research.md)
-sets out the proposed flat pad-to-pad launch study.
+In the [fresh selection study](airborne_selection_results.md), all nine strategies
+landed the same 143/144 starts. The primary PPO met the physical margins across
+three new families. Fixed lateral saved more fuel and time. After the
+[late steep-undershoot repair](airborne_late_recovery.md), all nine landed
+144/144 on those same starts, and 383/384 delayed and immediate development
+flights landed. The airborne pass is closed. The
+[next RL experiment](#next-airborne-rl-pass) moves the decision to launch.
 
 ### Controller characterization
 
@@ -1063,55 +1065,27 @@ already failed.
 
 ## 7. Recommended Immediate Next Step
 
-### Next airborne RL pass
+<a id="next-airborne-rl-pass"></a>
 
-The [fresh airborne comparison](airborne_selection_results.md) is complete.
-All three sequential seeds met the declared physical margins against direct
-Poly. The primary missed the adaptive value criterion against fixed lateral.
-The next experiment proposed for this track is
-[flat pad-to-pad launch selection](airborne_and_transfer_research.md#following-experiment-flat-pad-to-pad-transfer).
-The steps below record the design of the completed airborne pass.
+### Flat pad-to-pad launch selection
 
-The next decision is whether a frozen high-level policy chooses a useful
-approach correction across new arrival conditions. Start with the repaired
-Poly baseline and the current request interface. A comparable landing across
-more conditions is valuable even when a fixed request saves fuel on a known
-panel. The [checkpoint](airborne_rl_checkpoint.md) binds the current weights,
-the native runtime, all seeds and the already exposed inputs.
+Start upright at rest with two level pads and no obstacles. Vary horizontal
+distance and compare requested arc heights at 400, 800 and 1,200 m. Keep the
+launch executor, handoff rule and repaired Poly landing controller fixed.
+Score the whole flight, including launches that fail before handoff. The
+[transfer study design](airborne_and_transfer_research.md#following-experiment-flat-pad-to-pad-transfer)
+sets out the fixed and distance-based comparisons before allocating PPO training.
 
-1. **Design the population before opening outcomes.** Use new physical arcs
-   spanning predicted undershoot and overshoot, lateral energy, vertical
-   clearance and both directions. Include clean approaches. Keep mirrors
-   and observation offsets of one physical arc in the same split. Reserve
-   whole shifted families and predeclare the primary seed and margins.
-2. **Establish that a choice matters on development arcs.** Pair direct Poly
-   with each supported request. Count arcs where a correction helps, where
-   leaving the flight to Poly is better, and where waiting beats acting at
-   first exposure. Distinguish rejected requests from flown corrections.
-   If a single request covers nearly everything, revisit the sampled task.
-   If useful delays remain rare, evaluate request selection on its own.
-3. **Evaluate frozen policies first.** Use direct repaired Poly as the primary
-   comparison. Retain the matched one-decision PPO and a development-selected
-   fixed request to interpret gains. Report all seeds by family, verified
-   landings lost or gained, paired fuel, elapsed time and pad-center error.
-   Show overshoot, reverse travel, request acceptance, wait timing and
-   forecast work separately. Count physical arcs as independent units.
-4. **Make the training decision from those results.** A candidate starting
-   criterion is the previous physical margins per shifted family relative
-   to direct Poly: zero lost direct landings, at most 5% more mean fuel,
-   1 s more mean time and 0.25 m more mean center error on shared landings.
-   Freeze sample sizes and seed-consistency requirements before the test.
-   Retrain only if the development cases show useful choices that the policy
-   systematically misses. Use new untouched families to confirm a refit.
-
-Full-flight activation during launch or transfer, repeated applied corrections,
-terrain, and more aggressive Poly flyback control each require a separate
-hypothesis. The current checkpoint establishes no release for those changes.
+Retain the [airborne protocol](airborne_selection_protocol.md), its
+[fresh result](airborne_selection_results.md) and the [repair regression](airborne_late_recovery.md).
+One development flight still timed out in a hover after two explicit waits.
+Revisit it if transfer produces comparable handoffs or recovering from that delay
+becomes a requirement.
 
 ### Earlier track decisions
 
 The following entries retain the decisions, evidence and next steps from their
-respective studies. The airborne RL track resumes from the plan above.
+respective studies.
 
 The first [coast and ignition hybrid](rl_coast_ignite_execution.md) is complete.
 The next review should focus on its 11 retained RL misses: seven rejected burn

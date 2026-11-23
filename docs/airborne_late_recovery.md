@@ -4,6 +4,8 @@ The [airborne selection study](airborne_selection_results.md) exposed a shared
 miss on the late start of `heldout-steep-undershoot-21`. Its early start
 landed with all nine programs. This follow-up uses the original scenarios,
 exposure clocks, landing bank and six policy checkpoints.
+The [flight report](http://starship:8787/reports/008b31d087e526fd3d64e4f0412308254474ca1aca88da000f4251b94ef5c8a3/)
+includes the repaired flight and the remaining development miss.
 
 ## How the landing was lost
 
@@ -92,6 +94,8 @@ is a failed mission.
 
 The create-only capture directory under the main checkout is
 `outputs/course-planner/airborne-recovery-repair.t29VOLFE/`.
+Commit `876a565` preserves the 187 native source files identified by the build
+and all 19 Python files in the frozen comparison runner.
 `candidate-source/` retains the native build inputs and
 `runtime-source-identity.json` records the extension digest separately from
 the Python interpreter digest. The release extension has SHA-256
@@ -109,3 +113,15 @@ counts. `development-regression/result.json` covers the separate delayed
 schedules and `rejected-request/result.json` binds the forced-rejection
 capture. `one-interval-{original,candidate}.json` records the independent
 tick-300 and tick-360 direct continuations.
+
+To recheck the saved comparison, set `repair_root` to the capture directory
+above and `study_python` to the Coast Ignite Python interpreter. Run from the
+experiment worktree. The current verifier checks the two-exposure repair case,
+all 1,296 held-out flights and all 816 older-panel flights against their own
+archives. The development schedules have a separate result.
+
+```sh
+rtk proxy "$study_python" -B experiments/course-planner/airborne_repair_check.py verify \
+  --output "$repair_root/comparison" --stage repaired-panel \
+  --protocol-sha256 271c1964092e61739225f82408cd017b1d4e270ea5eea47ee9e1f8da4c190bc9
+```
