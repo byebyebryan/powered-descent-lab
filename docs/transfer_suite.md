@@ -533,7 +533,76 @@ turning transfer guidance into a full route planner.
 
 ## Current Checkpoint
 
-Current direct-transfer checkpoint, refreshed on 2026-07-22 into a fresh cache
+### Deterministic direct-transfer baseline
+
+Run the ordinary `transfer_pdg` controller on a routed mission. Transfer guidance
+flies the takeoff, boost and coast. At terminal entry it delegates approach and
+touchdown to its embedded Terminal PDG. Source-clearance protection can still
+intervene. The baseline uses deterministic guidance throughout.
+
+On the canonical empty-vehicle 800 m level route, transfer hands off 10.78 s
+after launch at 214.46 m above the destination. Takeoff ended at 1.00 s
+and boost ended at 8.68 s. The vehicle then coasted for 2.10 s with zero
+throttle on all 126 coast updates. At handoff it was still climbing at
+6.94 m/s with 441.24 m remaining. All 647 commands before the handoff match
+the previous controller exactly. The late climb came from the
+terminal command. At entry the old allocator requested 42.67% of maximum thrust.
+Passing this fraction straight to the engine, which has a 25% minimum, produced
+57.00% thrust. Ordinary routed direct-terminal guidance now translates the
+requested thrust through the engine's throttle curve. It also critically damps
+horizontal position tracking for the selected time-to-go and reserves thrust
+for the vertical request before assigning lateral thrust. Throttle conversion
+alone fixed the climb but carried the vehicle 3.5 m past the far pad edge on
+this flight. The paired correction approaches the pad without reversing.
+
+| Flat 800 m, measured from launch | Before correction | Corrected |
+| --- | ---: | ---: |
+| Apex altitude | 318.9 m | 222.0 m |
+| Distance remaining at apex | 3.8 m | 327.7 m |
+| Time at apex | 46.2 s | 13.3 s |
+| Touchdown time | 69.48 s | 55.00 s |
+| Fuel used | 1,827.40 kg | 1,483.88 kg |
+| Distance from pad center at touchdown | 0.03 m | 5.65 m |
+
+Both revisions landed on target and reproduced the complete flight from the
+command log on all 1,188 inputs in the two maintained full-seed packs. Every
+terminal gate opened on the same physics tick as before. Across all 108 level
+cases, the corrected controller used less fuel, landed sooner and gained no
+altitude once terminal descent exceeded 0.1 m/s. Two full-payload level runs
+passed the far pad edge by 1.5 m and 4.4 m before settling. Previously 16
+level runs crossed the far edge, including these two by 8.4 m and 11.3 m. The
+separate 16-run flat distance check, including the mirrored 800 m route, had zero
+far-edge crossings or horizontal reversals.
+
+All 36 full-payload, steep-downhill cases landed with lower fuel and flight
+time. Across the full 1,188 inputs, mean fuel use fell from 1,929.23 to
+1,650.93 kg and mean flight time from 63.74 to 53.44 s. Two long, full-payload
+−15° flights used more fuel (up to 21.06 kg) and one took 0.44 s longer.
+On the steep-uphill frontier the largest measured altitude regain after
+terminal descent was 0.23 m. The 22 s transfer horizon, coast-to-terminal gate,
+terminal mode-release rule and contact recovery continue to use their established
+settings. All 108 level flights stayed in the terminal phase after the gate.
+The 800 m regression case stayed in one terminal guidance mode. One other
+level flight switched modes twice. Across all slopes, 99 flights briefly
+returned to a transfer phase after first terminal entry, versus 96 before
+the correction. Across the full panel the maximum number of changes between
+terminal guidance modes was three, down from four.
+
+Paired full-seed records, input hashes and the flat-distance comparison are
+in `outputs/course-planner/deterministic-transfer.imdF6NEC` in the main
+checkout. Read `paired-final.json` and `flat-final.json` for the accepted
+correction. The separate 297-case smoke suite samples the same route, radius
+and vehicle combinations. Median absolute touchdown distance from pad center
+increased from 0.14 m to 4.51 m across that suite, and the maximum increased
+from 7.40 m to 11.92 m on pads with an 18 m half-width. All 297 still landed
+on target and passed the independent replay and integrity audit. Paired
+smoke results are in `outputs/course-planner/transfer-default-paired-20261123/comparison`.
+The [baseline report](http://starship:8787/reports/4f3048b0126dfe6de4a50942a2317e0925447b31c9722378627f5a30d4c9110b/)
+includes the three 800 m flight traces, the paired route matrix and replay records.
+
+### Earlier direct-transfer checkpoint
+
+The July 22, 2026 direct-transfer checkpoint used a fresh cache
 with `8` workers and no comparison basis:
 
 - `transfer_route_angle_radius_suite`: `297 / 297` successes, `0` crashes, and

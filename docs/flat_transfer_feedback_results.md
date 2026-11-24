@@ -24,6 +24,12 @@ tuple. There were zero lost or regained landings in every paired comparison.
 | Live PPO | 419 | 793.13 kg | 27.00 s | 0.027 m | 1,063.11 |
 | Intact deterministic transfer | — | 1,816.79 kg | 69.16 s | 0.247 m | 2,510.12 |
 
+The deterministic row records the controller as flown in this experiment.
+The later [direct-transfer baseline repair](transfer_suite.md#deterministic-direct-transfer-baseline)
+lowered the deterministic mean to 1,569.83 kg and 58.72 s on those same
+12 held-out geometries. These are fresh deterministic flights. All policy
+measurements in the table belong to the original experiment.
+
 | Seed | Live saving vs launch, all 12 | Interior 8 | Longer 4 | Live saving vs scheduled |
 | ---: | ---: | ---: | ---: | ---: |
 | 419 | +6.54 | +4.82 | +9.98 | 0.00 |

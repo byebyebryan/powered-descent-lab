@@ -74,6 +74,32 @@ fn touchdown_rescue_lateral_target(
     }
 }
 
+fn direct_transfer_terminal_command(
+    request: StateTargetRequest,
+    max_thrust_accel_mps2: f64,
+    max_tilt_rad: f64,
+    min_throttle_frac: f64,
+) -> Command {
+    let mut accel = required_control_accel(request);
+    // Direct transfer resolves a fresh time-to-go each tick. Keep the PDG
+    // position gain and critically damp horizontal motion toward the pad.
+    let position_gain = 6.0 / request.time_to_go_s.max(1e-3).powi(2);
+    let lateral = position_gain * request.position_error_m.x
+        - 2.0 * position_gain.sqrt() * request.velocity_mps.x;
+    let lift = accel.y.clamp(0.0, max_thrust_accel_mps2);
+    let lateral_limit = (max_thrust_accel_mps2.powi(2) - lift.powi(2))
+        .max(0.0)
+        .sqrt();
+    accel.x = lateral.clamp(-lateral_limit, lateral_limit);
+
+    let mut command = allocate_accel_command(accel, max_thrust_accel_mps2, max_tilt_rad);
+    // The allocator returns the desired fraction of maximum thrust. Positive
+    // engine commands span the interval from minimum thrust to full thrust.
+    command.throttle_frac =
+        command_throttle_for_applied_throttle(command.throttle_frac, min_throttle_frac);
+    command
+}
+
 fn required_braking_accel_mps2(
     current_down_speed_mps: f64,
     target_down_speed_mps: f64,
@@ -377,7 +403,11 @@ impl TerminalPdgController {
         }
     }
 
-    fn compute_command_state(&mut self, view: &ControllerView<'_>) -> TerminalCommandState {
+    fn compute_command_state(
+        &mut self,
+        view: &ControllerView<'_>,
+        routed_direct_transfer: bool,
+    ) -> TerminalCommandState {
         let dx_m = view.target_dx_m();
         let height_above_target_m = view.height_above_target_m().max(0.0);
         let touchdown_clearance_m = view.touchdown_clearance_m();
@@ -619,15 +649,27 @@ impl TerminalPdgController {
         } else {
             dy_m
         };
-        let requested_accel_mps2 = required_control_accel(StateTargetRequest {
+        let request = StateTargetRequest {
             position_error_m: pd_core::Vec2::new(dx_m, guidance_dy_m),
             velocity_mps: pd_core::Vec2::new(vx_mps, vy_up_mps),
             target_velocity_mps: pd_core::Vec2::new(0.0, desired_vertical_speed_mps),
             time_to_go_s: active_candidate.burn_time_s,
             gravity_mps2: view.observation.gravity_mps2,
-        });
-        let command =
-            allocate_accel_command(requested_accel_mps2, max_thrust_accel_mps2, max_tilt_rad);
+        };
+        let command = if routed_direct_transfer {
+            direct_transfer_terminal_command(
+                request,
+                max_thrust_accel_mps2,
+                max_tilt_rad,
+                view.ctx.vehicle.min_throttle_frac,
+            )
+        } else {
+            allocate_accel_command(
+                required_control_accel(request),
+                max_thrust_accel_mps2,
+                max_tilt_rad,
+            )
+        };
 
         TerminalCommandState {
             mode: guidance_mode,
@@ -2105,10 +2147,21 @@ impl Controller for TerminalPdgController {
     }
 
     fn update(&mut self, ctx: &RunContext, observation: &Observation) -> ControllerFrame {
+        self.update_frame(ctx, observation, false)
+    }
+}
+
+impl TerminalPdgController {
+    pub(crate) fn update_frame(
+        &mut self,
+        ctx: &RunContext,
+        observation: &Observation,
+        routed_direct_transfer: bool,
+    ) -> ControllerFrame {
         let view = ControllerView::new(ctx, observation);
         let planning_height_m = view.height_above_target_m().max(0.0);
         let phase = self.phase_for_height(planning_height_m).to_owned();
-        let command_state = self.compute_command_state(&view);
+        let command_state = self.compute_command_state(&view, routed_direct_transfer);
         let guidance_status = match command_state.mode {
             GuidanceMode::NominalReady => "terminal pdg nominal",
             GuidanceMode::NominalPending => "terminal pdg trimming into envelope",

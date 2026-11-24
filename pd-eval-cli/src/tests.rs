@@ -5,6 +5,8 @@ use std::{
 };
 
 use super::*;
+
+mod transfer_flat_shape;
 use pd_core::{
     EvaluationGoal, LandingPadSpec, MissionSpec, ScenarioSpec, SimConfig, TerrainDefinition, Vec2,
     VehicleGeometry, VehicleInitialState, VehicleSpec, WorldSpec,

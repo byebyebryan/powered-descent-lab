@@ -329,7 +329,9 @@ impl TransferPdgController {
                 None,
             ),
             TransferPhase::Terminal => {
-                let mut frame = self.terminal.update(ctx, observation);
+                let routed_direct = self.guidance_mode == TransferGuidanceMode::Direct
+                    && ctx.mission.transfer_route.is_some();
+                let mut frame = self.terminal.update_frame(ctx, observation, routed_direct);
                 insert_transfer_metrics(
                     &mut frame,
                     diagnostics,

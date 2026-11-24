@@ -17,7 +17,7 @@ fn coordinated_braking_preserves_lateral_acceleration_when_lift_fits() {
     observation.velocity_mps = pd_core::Vec2::new(50.0, -35.0);
     let view = ControllerView::new(&ctx, &observation);
     let mut controller = TerminalPdgController::default().with_ballistic_terminal_coordination();
-    let mut state = controller.compute_command_state(&view);
+    let mut state = controller.compute_command_state(&view, false);
     state.throttle_frac = 0.4;
     state.max_tilt_rad = 1.0;
     for sign in [-1.0, 1.0] {
@@ -52,7 +52,7 @@ fn coordinated_braking_saturates_lift_before_sideways_demand() {
     observation.velocity_mps.y = -80.0;
     let view = ControllerView::new(&ctx, &observation);
     let mut controller = TerminalPdgController::default().with_ballistic_terminal_coordination();
-    let mut state = controller.compute_command_state(&view);
+    let mut state = controller.compute_command_state(&view, false);
     state.throttle_frac = 1.0;
     state.target_attitude_rad = -0.7;
     let command = controller.coordinated_braking_command(&view, &state);
@@ -69,7 +69,7 @@ fn coordinated_touchdown_removes_small_inherited_tilt_only_when_body_safe() {
     observation.attitude_rad = -0.06;
     let mut controller = TerminalPdgController::default().with_ballistic_terminal_coordination();
     let view = ControllerView::new(&ctx, &observation);
-    let mut state = controller.compute_command_state(&view);
+    let mut state = controller.compute_command_state(&view, false);
     state.target_attitude_rad = -0.06;
     let command = controller.touchdown_cut_command(&view, &state).unwrap();
     assert_eq!(command.target_attitude_rad, 0.0);
@@ -129,7 +129,7 @@ fn ballistic_body_centering_recenters_slow_drift_without_spending_vertical_autho
             let mut controller = TerminalPdgController::default()
                 .with_ballistic_landing_braking_guard()
                 .with_ballistic_landing_body_centering();
-            let state = baseline.compute_command_state(&view);
+            let state = baseline.compute_command_state(&view, false);
             let command = controller.touchdown_cut_command(&view, &state).unwrap();
             assert!(command.target_attitude_rad * side < 0.0);
             let applied = ctx.vehicle.min_throttle_frac
@@ -190,7 +190,7 @@ fn ballistic_braking_guard_reuses_rescue_above_final_height() {
     let view = ControllerView::new(&ctx, &observation);
     let mut baseline = TerminalPdgController::default();
     let mut guard = TerminalPdgController::default().with_ballistic_landing_braking_guard();
-    let mut state = baseline.compute_command_state(&view);
+    let mut state = baseline.compute_command_state(&view, false);
     state.throttle_frac = 0.1;
     state.target_attitude_rad = 0.0;
     assert!(!baseline.ballistic_braking_guard_active(&view, &state));
@@ -227,7 +227,7 @@ fn ballistic_braking_guard_preserves_final_height_rescue() {
     let view = ControllerView::new(&ctx, &observation);
     let mut baseline = TerminalPdgController::default();
     let mut guard = TerminalPdgController::default().with_ballistic_landing_braking_guard();
-    let state = baseline.compute_command_state(&view);
+    let state = baseline.compute_command_state(&view, false);
     assert!(!guard.ballistic_braking_guard_active(&view, &state));
     assert_eq!(
         baseline.touchdown_cut_command(&view, &state),
@@ -345,7 +345,7 @@ fn ballistic_duration_is_shared_by_ignore_adapter_and_live_controller() {
     assert!(gate.is_ready() && gate.required_accel_ratio <= 1.0);
     let mut ticks = 0;
     assert!(experimental.ballistic_entry_ready(&ctx, &observation, -6.6, &mut ticks));
-    let live = experimental.compute_command_state(&ControllerView::new(&ctx, &observation));
+    let live = experimental.compute_command_state(&ControllerView::new(&ctx, &observation), false);
     assert_eq!(live.mode, GuidanceMode::LatestSafe);
     assert!(live.candidate.ready);
     assert_eq!(live.candidate.burn_time_s, gate.burn_time_s);
@@ -416,7 +416,7 @@ fn ballistic_duration_keeps_configured_terrain_veto() {
 fn ballistic_countdown_keeps_arrival_and_counts_down_after_a_fallback() {
     let (ctx, observation) = ballistic_duration_query_fixture();
     let mut controller = TerminalPdgController::default().with_ballistic_landing_countdown();
-    let first = controller.compute_command_state(&ControllerView::new(&ctx, &observation));
+    let first = controller.compute_command_state(&ControllerView::new(&ctx, &observation), false);
     let arrival = first
         .plan_arrival_time_s
         .expect("fallback admits a countdown");
@@ -435,8 +435,10 @@ fn ballistic_countdown_keeps_arrival_and_counts_down_after_a_fallback() {
     for _ in 0..2 {
         state.step_with_contact_report(&ctx);
     }
-    let second = controller
-        .compute_command_state(&ControllerView::new(&ctx, &state.build_observation(&ctx)));
+    let second = controller.compute_command_state(
+        &ControllerView::new(&ctx, &state.build_observation(&ctx)),
+        false,
+    );
     assert_eq!(second.plan_arrival_time_s, Some(arrival));
     assert_eq!(second.candidate.burn_time_s, arrival - state.sim_time_s);
     assert!(second.candidate.burn_time_s < first.candidate.burn_time_s);
@@ -474,26 +476,26 @@ fn ballistic_countdown_releases_infeasible_fit_once_and_reset_allows_new_mission
     let mut controller = TerminalPdgController::default().with_ballistic_landing_countdown();
     assert!(
         controller
-            .compute_command_state(&ControllerView::new(&ctx, &observation))
+            .compute_command_state(&ControllerView::new(&ctx, &observation), false)
             .plan_arrival_time_s
             .is_some()
     );
     let mut invalid = observation.clone();
     invalid.velocity_mps.x = 150.0;
-    let released = controller.compute_command_state(&ControllerView::new(&ctx, &invalid));
+    let released = controller.compute_command_state(&ControllerView::new(&ctx, &invalid), false);
     assert_eq!(
         released.plan_release_reason,
         Some(GuidancePlanReleaseReason::BallisticCountdownInfeasible)
     );
     assert!(released.plan_arrival_time_s.is_none());
     assert!(controller.guidance_plan_completed);
-    let resumed = controller.compute_command_state(&ControllerView::new(&ctx, &observation));
+    let resumed = controller.compute_command_state(&ControllerView::new(&ctx, &observation), false);
     assert!(resumed.plan_arrival_time_s.is_none());
     controller.reset_state();
     assert!(controller.ballistic_landing_countdown_enabled);
     assert!(
         controller
-            .compute_command_state(&ControllerView::new(&ctx, &observation))
+            .compute_command_state(&ControllerView::new(&ctx, &observation), false)
             .plan_arrival_time_s
             .is_some()
     );
@@ -503,9 +505,9 @@ fn ballistic_countdown_releases_infeasible_fit_once_and_reset_allows_new_mission
 fn ballistic_countdown_releases_at_expiry_without_extending_deadline() {
     let (ctx, mut observation) = ballistic_duration_query_fixture();
     let mut controller = TerminalPdgController::default().with_ballistic_landing_countdown();
-    let first = controller.compute_command_state(&ControllerView::new(&ctx, &observation));
+    let first = controller.compute_command_state(&ControllerView::new(&ctx, &observation), false);
     observation.sim_time_s = first.plan_arrival_time_s.unwrap();
-    let expired = controller.compute_command_state(&ControllerView::new(&ctx, &observation));
+    let expired = controller.compute_command_state(&ControllerView::new(&ctx, &observation), false);
     assert_eq!(
         expired.plan_release_reason,
         Some(GuidancePlanReleaseReason::BallisticCountdownExpired)
@@ -514,7 +516,7 @@ fn ballistic_countdown_releases_at_expiry_without_extending_deadline() {
     assert_eq!(controller.guidance_replan_count, 0);
     assert!(
         controller
-            .compute_command_state(&ControllerView::new(&ctx, &observation))
+            .compute_command_state(&ControllerView::new(&ctx, &observation), false)
             .plan_arrival_time_s
             .is_none()
     );
@@ -526,7 +528,7 @@ fn ballistic_countdown_revalidates_configured_terrain() {
     let mut controller = TerminalPdgController::default().with_ballistic_landing_countdown();
     assert!(
         controller
-            .compute_command_state(&ControllerView::new(&ctx, &observation))
+            .compute_command_state(&ControllerView::new(&ctx, &observation), false)
             .plan_arrival_time_s
             .is_some()
     );
@@ -536,7 +538,7 @@ fn ballistic_countdown_revalidates_configured_terrain() {
             pd_core::Vec2::new(1000.0, 200.0),
         ],
     };
-    let invalid = controller.compute_command_state(&ControllerView::new(&ctx, &observation));
+    let invalid = controller.compute_command_state(&ControllerView::new(&ctx, &observation), false);
     assert_eq!(
         invalid.plan_release_reason,
         Some(GuidancePlanReleaseReason::BallisticCountdownInfeasible)
