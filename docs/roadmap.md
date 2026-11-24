@@ -33,7 +33,8 @@ three new families. Fixed lateral saved more fuel and time. After the
 [late steep-undershoot repair](airborne_late_recovery.md), all nine landed
 144/144 on those same starts, and 383/384 delayed and immediate development
 flights landed. The airborne pass is closed. The
-[next RL experiment](#next-airborne-rl-pass) moves the decision to launch.
+[flat transfer study](flat_transfer_feedback_results.md) compared committing
+at launch with revising the same guidance request in flight.
 
 ### Controller characterization
 
@@ -1067,14 +1068,17 @@ already failed.
 
 <a id="next-airborne-rl-pass"></a>
 
-### Flat pad-to-pad launch selection
+<a id="flat-pad-to-pad-launch-selection"></a>
 
-Start upright at rest with two level pads and no obstacles. Vary horizontal
-distance and compare requested arc heights at 400, 800 and 1,200 m. Keep the
-launch executor, handoff rule and repaired Poly landing controller fixed.
-Score the whole flight, including launches that fail before handoff. The
-[transfer study design](airborne_and_transfer_research.md#following-experiment-flat-pad-to-pad-transfer)
-sets out the fixed and distance-based comparisons before allocating PPO training.
+### Flat pad-to-pad guidance updates
+
+The [flat transfer comparison](flat_transfer_feedback_results.md) qualified
+the transfer-to-Poly handoff and flew launch-only, scheduled and live PPO on
+12 held-out distances. All landed. Live and scheduled commands matched for all
+three training seeds. Keep fixed 0.75 as the flat reference. For the next
+transfer slice, add signed elevation at fixed distance and measure whether
+different arrivals favor materially different continuations at the same clock
+before fitting another live policy. [Transfer feedback design](flat_transfer_feedback_design.md)
 
 Retain the [airborne protocol](airborne_selection_protocol.md), its
 [fresh result](airborne_selection_results.md) and the [repair regression](airborne_late_recovery.md).

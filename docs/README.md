@@ -36,8 +36,10 @@ All nine strategies landed the same 143/144 fresh starts in the
 request saved more fuel and time than the primary PPO. After the
 [late steep-undershoot repair](airborne_late_recovery.md), all nine landed
 144/144 on the exposed panel. One development flight still timed out after two
-deliberate waits. The [next experiment](roadmap.md#next-airborne-rl-pass) keeps
-the repaired landing controller and compares arc heights at liftoff.
+deliberate waits. The [flat transfer experiment](flat_transfer_feedback_results.md)
+qualified the handoff to repaired Poly. Live and scheduled PPO produced the
+same held-out flight commands for all three seeds. Fixed 0.75 matched the
+primary live policy on all 12 held-out distances.
 
 The [November 21 checkpoint](airborne_rl_checkpoint.md) records the earlier
 training runs, six frozen policies and retained reports. The

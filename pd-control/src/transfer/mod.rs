@@ -109,6 +109,9 @@ pub struct TransferPdgController {
     waypoint_continuation_snapshot: Option<(u32, WaypointContinuationPrediction)>,
     waypoint_joint_snapshot: Option<(u32, WaypointJointSearchPrediction)>,
     arrival_model_steps: std::sync::atomic::AtomicU64,
+    experimental_apex_multiplier: f64,
+    boost_projection_steps: std::sync::atomic::AtomicU64,
+    boost_projection_instrumentation_enabled: bool,
     arrival_actuation_profile: crate::arrival_actuation::ArrivalActuationProfile,
 }
 
@@ -150,6 +153,36 @@ impl TransferPdgController {
             .expect("TransferPdgController::new cannot use retired boost scoring flags")
     }
 
+    pub fn set_experimental_apex_multiplier(&mut self, multiplier: f64) -> Result<(), String> {
+        if !multiplier.is_finite() || ![0.75, 1.0, 1.25].contains(&multiplier) {
+            return Err(
+                "experimental apex multiplier must be one of 0.75, 1.0, or 1.25".to_owned(),
+            );
+        }
+
+        self.experimental_apex_multiplier = multiplier;
+        self.boost_projection_instrumentation_enabled = true;
+        Ok(())
+    }
+
+    pub fn boost_projection_steps(&self) -> u64 {
+        self.boost_projection_steps
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Preview whether direct transfer guidance currently selects terminal.
+    /// This query does not commit the assessed gate readiness or phase.
+    pub fn experimental_direct_terminal_due(
+        &self,
+        ctx: &RunContext,
+        observation: &Observation,
+    ) -> bool {
+        let diagnostics = self.transfer_diagnostics(observation);
+        let gate = self.transfer_gate_readiness(ctx, observation, diagnostics);
+        let corridor = self.transfer_corridor_state(ctx, observation, diagnostics);
+        self.choose_phase(ctx, observation, diagnostics, gate, corridor) == TransferPhase::Terminal
+    }
+
     pub fn try_new(config: TransferPdgControllerConfig) -> Result<Self, String> {
         if config.boost_recoverability_scoring_enabled || config.boost_pathwise_scoring_enabled {
             let retired_mode = if config.boost_recoverability_scoring_enabled {
@@ -188,6 +221,9 @@ impl TransferPdgController {
             waypoint_continuation_snapshot: None,
             waypoint_joint_snapshot: None,
             arrival_model_steps: std::sync::atomic::AtomicU64::new(0),
+            experimental_apex_multiplier: 1.0,
+            boost_projection_steps: std::sync::atomic::AtomicU64::new(0),
+            boost_projection_instrumentation_enabled: false,
             arrival_actuation_profile: crate::arrival_actuation::ArrivalActuationProfile::LegacyV1,
         })
     }
@@ -2380,7 +2416,10 @@ impl TransferPdgController {
     }
 
     fn boost_apex_target_over_target_m(&self, route_dx_m: f64, route_dy_m: f64) -> f64 {
-        let base = (self.config.boost_apex_height_per_dx * route_dx_m.abs()).clamp(
+        let base = (self.config.boost_apex_height_per_dx
+            * self.experimental_apex_multiplier
+            * route_dx_m.abs())
+        .clamp(
             self.config.boost_apex_height_min_m,
             self.config.boost_apex_height_max_m,
         );
@@ -3351,6 +3390,7 @@ impl TransferPdgController {
         let duration_s = duration_s.max(0.0);
         let step_s = step_s.clamp(1.0e-3, duration_s.max(1.0e-3));
         let mut elapsed_s = 0.0;
+        let measure_projection_steps = self.boost_projection_instrumentation_enabled;
         while elapsed_s + 1.0e-9 < duration_s {
             let dt_s = (duration_s - elapsed_s).min(step_s);
             let max_delta = ctx.vehicle.max_rotation_rate_radps.max(0.0) * dt_s;
@@ -3376,6 +3416,10 @@ impl TransferPdgController {
             state.position_m += state.velocity_mps * dt_s;
             elapsed_s += dt_s;
             samples.push(state);
+        }
+        if measure_projection_steps {
+            self.boost_projection_steps
+                .fetch_add(samples.len() as u64, std::sync::atomic::Ordering::Relaxed);
         }
         samples
     }
@@ -3470,6 +3514,8 @@ impl Controller for TransferPdgController {
     fn reset(&mut self, ctx: &RunContext) {
         self.phase = TransferPhase::Takeoff;
         self.boost_anchor = None;
+        self.boost_projection_steps
+            .store(0, std::sync::atomic::Ordering::Relaxed);
         self.transfer_gate_ready_ticks = 0;
         self.last_transfer_gate = None;
         self.last_corridor = TransferCorridorState::inactive();

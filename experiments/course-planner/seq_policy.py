@@ -13,18 +13,19 @@ SETTINGS = dict(width=48, rate=.003, epochs=4, clip=.2, entropy=.02, value=.5,
 
 
 class SequentialPolicy(nn.Module):
-    def __init__(self):
+    def __init__(self, *, inputs=len(SEQUENTIAL_FEATURES), actions=len(SEQUENTIAL_ACTIONS),
+                 initial_first_logit=SETTINGS["initial_wait_logit"]):
         super().__init__()
         width = SETTINGS["width"]
         self.body = nn.Sequential(
-            nn.Linear(len(SEQUENTIAL_FEATURES), width), nn.Tanh(), nn.Linear(width, width), nn.Tanh()
+            nn.Linear(inputs, width), nn.Tanh(), nn.Linear(width, width), nn.Tanh()
         )
-        self.actor = nn.Linear(width, len(SEQUENTIAL_ACTIONS))
+        self.actor = nn.Linear(width, actions)
         self.critic = nn.Linear(width, 1)
         with torch.no_grad():
             self.actor.weight.mul_(.1)
             self.actor.bias.zero_()
-            self.actor.bias[0] = SETTINGS["initial_wait_logit"]
+            self.actor.bias[0] = initial_first_logit
 
     def forward(self, observations, mask):
         hidden = self.body(observations)
@@ -52,9 +53,9 @@ class SequentialPolicy(nn.Module):
 
 
 class SequentialPPO:
-    def __init__(self, seed):
+    def __init__(self, seed, policy_type=SequentialPolicy):
         torch.manual_seed(seed)
-        self.model = SequentialPolicy()
+        self.model = policy_type()
         self.optimizer = torch.optim.Adam(self.model.parameters(), lr=SETTINGS["rate"])
 
     def update(self, flights):

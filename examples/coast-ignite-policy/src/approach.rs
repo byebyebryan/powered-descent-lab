@@ -1103,7 +1103,7 @@ fn validate_candidate_grid(
     Ok(EXPLICIT_GRID_VERSION.to_owned())
 }
 
-fn scripted_braking_grid() -> Vec<LandingCandidateV3> {
+pub(super) fn scripted_braking_grid() -> Vec<LandingCandidateV3> {
     use std::collections::BTreeSet;
     let mut pairs = BTreeSet::new();
     for coast_s in [0_u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] {

@@ -55,11 +55,18 @@ policy. A refit would need its own untouched confirmation.
 
 ## Following experiment: flat pad-to-pad transfer
 
+The [feedback experiment design](flat_transfer_feedback_design.md) compares
+choosing a guidance target once at launch with revising that same target
+throughout transfer. A timed schedule measures how much the live observation
+adds. The [completed flat-route comparison](flat_transfer_feedback_results.md)
+used the apex multiplier. All three training seeds produced identical
+scheduled and live command tapes at every held-out distance.
+
 Hold the vehicle, fuel, gravity and pad geometry fixed. Start upright at rest.
 At equal elevation, horizontal pad separation is the only varying physical
-input. The first learned decision is a categorical apex multiplier selected at
-liftoff. Use one deterministic launch executor, one handoff rule and repaired
-Poly throughout all matched arms. Score the complete native flight from the
+input. The original launch-only proposal would select a categorical apex
+multiplier at liftoff. Use one deterministic launch executor, one handoff rule
+and repaired Poly throughout all matched arms. Score the complete native flight from the
 source pad, including failures before handoff. Keep the intact transfer
 controller as a separate end-to-end reference.
 

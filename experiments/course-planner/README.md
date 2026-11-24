@@ -219,3 +219,33 @@ rtk proxy /path/to/project-python -B experiments/course-planner/handoff_value_st
   --parity /path/to/deterministic-course-study/exposed.json \
   --output /path/to/new-handoff-value-run
 ```
+
+## Compare launch commitment with in-flight revisions
+
+`transfer_update_study.py` flies the same flat transfer with three high-level
+PPO policies. Launch chooses a persistent apex multiplier once. Scheduled can
+revise it every half-second from launch geometry, time and its own last request.
+Live can also observe the moving vehicle. The native executor tracks the active
+request at the same rate in all three arms. Takeoff and coast can have little
+or no authority over the trajectory through this particular setting.
+
+Use an absolute, new output directory containing `pd_coast_native.so` built from
+the retained source tree. Use the project Python with PyTorch and run these
+commands from that source tree. The first command freezes geometry, training
+draws, seeds, objective, software identities and the comparison rule. Qualification
+checks the terminal switch and fixed baselines before training. The training
+stage freezes all nine policies before the evaluation stage reads held-out flights.
+
+```sh
+rtk proxy /path/to/project-python -B experiments/course-planner/transfer_update_study.py "$run" freeze
+rtk proxy /path/to/project-python -B experiments/course-planner/transfer_update_study.py "$run" qualify
+rtk proxy /path/to/project-python -B experiments/course-planner/transfer_update_study.py "$run" train
+rtk proxy /path/to/project-python -B experiments/course-planner/transfer_update_study.py "$run" evaluate
+rtk proxy /path/to/project-python -B experiments/course-planner/transfer_update_analysis.py "$run"
+```
+
+Training writes the sampled policy decisions and finished-flight rewards under
+`training/`. Confirmation writes trial declarations, sealed native flight evidence
+and per-flight receipts. The summary pairs strategies by distance and training
+seed. A repeated deterministic flight provides a reconstruction check. The
+independent geometries and training seeds determine the scope of the result.

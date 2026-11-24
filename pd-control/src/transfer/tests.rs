@@ -2324,6 +2324,188 @@ fn transfer_boost_quality_uses_frozen_shape_anchor() {
 }
 
 #[test]
+fn transfer_experimental_apex_multiplier_scales_horizontal_height_before_clamping() {
+    let mut controller = TransferPdgController::default();
+    let route_dx_m = 1_500.0;
+    let route_dy_m = 300.0;
+    let elevation_adjustment = route_dy_m * controller.config.boost_apex_height_per_uphill_dy;
+    let nominal = controller.boost_apex_target_over_target_m(route_dx_m, route_dy_m);
+
+    controller.phase = TransferPhase::Coast;
+    controller.boost_anchor = Some(TransferBoostAnchor {
+        route_dx_m: 800.0,
+        route_dy_m: 120.0,
+    });
+    controller.transfer_gate_ready_ticks = 3;
+
+    controller.set_experimental_apex_multiplier(0.75).unwrap();
+    let reduced_horizontal = (controller.config.boost_apex_height_per_dx * 0.75 * route_dx_m)
+        .clamp(
+            controller.config.boost_apex_height_min_m,
+            controller.config.boost_apex_height_max_m,
+        );
+    assert_eq!(
+        controller.boost_apex_target_over_target_m(route_dx_m, route_dy_m),
+        reduced_horizontal + elevation_adjustment
+    );
+    assert_ne!(
+        reduced_horizontal,
+        controller.config.boost_apex_height_max_m * 0.75,
+        "the multiplier must apply before the horizontal clamp"
+    );
+    assert_eq!(controller.phase, TransferPhase::Coast);
+    let anchor = controller.boost_anchor.unwrap();
+    assert_eq!(anchor.route_dx_m, 800.0);
+    assert_eq!(anchor.route_dy_m, 120.0);
+    assert_eq!(controller.transfer_gate_ready_ticks, 3);
+
+    controller.set_experimental_apex_multiplier(1.0).unwrap();
+    assert_eq!(
+        controller.boost_apex_target_over_target_m(route_dx_m, route_dy_m),
+        nominal
+    );
+    controller.set_experimental_apex_multiplier(1.25).unwrap();
+    assert_eq!(
+        controller.boost_apex_target_over_target_m(500.0, route_dy_m),
+        controller.config.boost_apex_height_per_dx * 1.25 * 500.0 + elevation_adjustment
+    );
+    assert_eq!(
+        controller.boost_apex_target_over_target_m(route_dx_m, route_dy_m),
+        controller.config.boost_apex_height_max_m + elevation_adjustment
+    );
+}
+
+#[test]
+fn transfer_experimental_apex_multiplier_rejects_invalid_values_without_enabling_meter() {
+    let mut controller = TransferPdgController::default();
+    let nominal = controller.boost_apex_target_over_target_m(500.0, 120.0);
+
+    for multiplier in [
+        0.0,
+        0.5,
+        1.000_000_000_000_000_2,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ] {
+        assert!(
+            controller
+                .set_experimental_apex_multiplier(multiplier)
+                .is_err()
+        );
+        assert_eq!(
+            controller.boost_apex_target_over_target_m(500.0, 120.0),
+            nominal
+        );
+    }
+
+    let ctx = uphill_transfer_context();
+    let observation = transfer_observation(180.0, -360.0, Vec2::new(30.0, 10.0), 6.0);
+    controller.update(&ctx, &observation);
+    assert_eq!(controller.boost_projection_steps(), 0);
+}
+
+#[test]
+fn transfer_boost_projection_meter_counts_opt_in_model_steps_and_resets() {
+    let ctx = uphill_transfer_context();
+    let observation = transfer_observation(180.0, -360.0, Vec2::new(30.0, 10.0), 6.0);
+    let command = Command {
+        throttle_frac: 0.7,
+        target_attitude_rad: 0.2,
+    };
+    let mut controller = TransferPdgController::default();
+
+    let unmeasured =
+        controller.simulate_transfer_command_samples(&ctx, &observation, command, 1.0, 0.25);
+    assert_eq!(unmeasured.len(), 4);
+    assert_eq!(controller.boost_projection_steps(), 0);
+
+    controller.set_experimental_apex_multiplier(1.0).unwrap();
+    let measured =
+        controller.simulate_transfer_command_samples(&ctx, &observation, command, 1.0, 0.25);
+    assert_eq!(measured.len(), 4);
+    assert_eq!(controller.boost_projection_steps(), measured.len() as u64);
+
+    controller.simulate_transfer_command_samples(&ctx, &observation, command, 0.5, 0.25);
+    assert_eq!(controller.boost_projection_steps(), 6);
+
+    controller.set_experimental_apex_multiplier(0.75).unwrap();
+    controller.reset(&ctx);
+    assert_eq!(controller.boost_projection_steps(), 0);
+    let after_reset =
+        controller.simulate_transfer_command_samples(&ctx, &observation, command, 0.5, 0.25);
+    assert_eq!(
+        controller.boost_projection_steps(),
+        after_reset.len() as u64
+    );
+    assert_eq!(
+        controller.boost_apex_target_over_target_m(1_500.0, 120.0),
+        (controller.config.boost_apex_height_per_dx * 0.75 * 1_500.0).clamp(
+            controller.config.boost_apex_height_min_m,
+            controller.config.boost_apex_height_max_m,
+        ) + 120.0 * controller.config.boost_apex_height_per_uphill_dy
+    );
+}
+
+#[test]
+fn transfer_one_point_zero_experiment_counts_ordinary_boost_model_work_without_changing_command() {
+    let ctx = uphill_transfer_context();
+    let observation = transfer_observation(180.0, -360.0, Vec2::new(30.0, 10.0), 6.0);
+    let mut baseline = TransferPdgController::default();
+    let baseline_frame = baseline.update(&ctx, &observation);
+    assert_eq!(baseline.boost_projection_steps(), 0);
+
+    let mut instrumented = TransferPdgController::default();
+    instrumented.set_experimental_apex_multiplier(1.0).unwrap();
+    let instrumented_frame = instrumented.update(&ctx, &observation);
+
+    assert_eq!(instrumented_frame.command, baseline_frame.command);
+    assert!(instrumented.boost_projection_steps() > 0);
+}
+
+#[test]
+fn transfer_experimental_direct_terminal_query_is_read_only_and_matches_update() {
+    let ctx = uphill_transfer_context();
+    let mut observation = transfer_observation(100.0, 100.0, Vec2::new(0.0, -10.0), 4.0);
+    observation.position_m = Vec2::new(-100.0, 100.0);
+    let prior_corridor = TransferCorridorState {
+        mode: "query_sentinel",
+        active: true,
+        tilt_limited: true,
+        margin_m: -12.0,
+    };
+    let prepare = || {
+        let mut controller = TransferPdgController::default();
+        controller.set_experimental_apex_multiplier(0.75).unwrap();
+        controller.transfer_gate_ready_ticks = 2;
+        controller.last_corridor = prior_corridor;
+        controller
+    };
+    let mut queried = prepare();
+    let mut baseline = prepare();
+
+    assert!(queried.experimental_direct_terminal_due(&ctx, &observation));
+    assert!(queried.experimental_direct_terminal_due(&ctx, &observation));
+    assert_eq!(queried.phase, TransferPhase::Takeoff);
+    assert_eq!(queried.transfer_gate_ready_ticks, 2);
+    assert_eq!(queried.last_transfer_gate, None);
+    assert_eq!(queried.last_corridor, prior_corridor);
+    assert!(queried.boost_anchor.is_none());
+
+    let queried_frame = queried.update(&ctx, &observation);
+    let baseline_frame = baseline.update(&ctx, &observation);
+    assert_eq!(queried_frame.command, baseline_frame.command);
+    assert_eq!(
+        queried_frame.metrics.get(metric::TRANSFER_PHASE),
+        Some(&TelemetryValue::from("terminal"))
+    );
+    assert_eq!(
+        baseline_frame.metrics.get(metric::TRANSFER_PHASE),
+        Some(&TelemetryValue::from("terminal"))
+    );
+}
+
+#[test]
 fn transfer_steep_uphill_boost_stays_vertical_when_clearance_is_low() {
     let controller = TransferPdgController::default();
     let mut observation = transfer_observation(140.0, -780.0, Vec2::new(10.0, 15.0), 4.0);
