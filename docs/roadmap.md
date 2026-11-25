@@ -34,7 +34,11 @@ three new families. Fixed lateral saved more fuel and time. After the
 144/144 on those same starts, and 383/384 delayed and immediate development
 flights landed. The airborne pass is closed. The
 [flat transfer study](flat_transfer_feedback_results.md) compared committing
-at launch with revising the same guidance request in flight.
+at launch with revising the same guidance request in flight. The subsequent
+[repaired native comparison](native_transfer_feedback_results.md) recorded
+216/216 learned-policy target landings on 24 flat routes. The current
+[research objective](guidance.md#research-objective-for-learned-guidance)
+is competent mission execution and generalization as the route family grows.
 
 ### Controller characterization
 
@@ -1070,15 +1074,11 @@ already failed.
 
 <a id="flat-pad-to-pad-launch-selection"></a>
 
-### Flat pad-to-pad guidance updates
+### Learned guidance on flat and signed-elevation transfers
 
-The [flat transfer comparison](flat_transfer_feedback_results.md) qualified
-the transfer-to-Poly handoff and flew launch-only, scheduled and live PPO on
-12 held-out distances. All landed. Live and scheduled commands matched for all
-three training seeds. Keep fixed 0.75 as the flat reference. For the next
-transfer slice, add signed elevation at fixed distance and measure whether
-different arrivals favor materially different continuations at the same clock
-before fitting another live policy. [Transfer feedback design](flat_transfer_feedback_design.md)
+Use ordinary repaired `transfer_pdg` as the end-to-end control. The [earlier transfer-to-Poly comparison](flat_transfer_feedback_results.md) selected fixed 0.75 for that composition. The [native study](native_transfer_feedback_results.md) selected ordinary 1.0 on development and established flat competence for a learned multiplier selector. Its 10 kg-equivalent superiority test addressed the incremental value of update timing.
+
+The [next-pass design](transfer_guidance_generalization_plan.md) gives RL a physical boost target, first on level routes, then on a crossed distance/elevation family. Judge the mission outcomes and engineering required for expansion. The proposed first implementation is a native target-in-metres adapter with ordinary-command parity and boost-authority checks.
 
 Retain the [airborne protocol](airborne_selection_protocol.md), its
 [fresh result](airborne_selection_results.md) and the [repair regression](airborne_late_recovery.md).

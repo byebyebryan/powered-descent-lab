@@ -54,6 +54,12 @@ authored route; it is not the V2 evaluator's multi-segment flight loop.
 - route-contract reports stop at contract completion; landing reports continue
   to physical touchdown
 
+## Research objective for learned guidance
+
+The purpose of the RL work is to learn guidance that completes the mission reliably at acceptable fuel use, flight time and landing precision, then extend the set of missions it can fly with manageable engineering effort. The ordinary deterministic controller supplies a working reference for these outcomes. A different arc or command sequence can be equally successful. Command equality verifies an adapter or explains an observed behavior. Savings over the reference answer a separate efficiency question.
+
+For each expansion of the mission family, record what a frozen policy can already fly, what additional training buys, and which new observations, action definitions, executor changes or route-specific rules were needed. Report training and simulator cost as well as manual changes. Terrain is the motivating longer-term case. Its generalization claim needs held-out terrain and enough observable information and control authority to act on it. The [next transfer pass](transfer_guidance_generalization_plan.md) applies this objective to unobstructed pad-to-pad flight.
+
 ## Compatibility Surface
 
 The following controller and guidance contracts are persisted or consumed

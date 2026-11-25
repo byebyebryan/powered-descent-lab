@@ -47,7 +47,9 @@ def describe(rows):
 def index_heldout(held, declaration, protocol, use_intact):
     distances = [*protocol["interior"], *protocol["outer"]]
     arms = [f"fixed-{m}" for m in protocol["menu"]]
-    arms.extend(f"{mode}-{seed}" for seed in protocol["seeds"] for mode in protocol["modes"])
+    arms.extend(
+        f"{mode}-{seed}" for seed in protocol["seeds"] for mode in protocol["modes"]
+    )
     if not use_intact:
         arms.append("intact")
 
@@ -60,7 +62,9 @@ def index_heldout(held, declaration, protocol, use_intact):
         or len(held) != len(expected)
         or len(declaration["rows"]) != len(expected)
     ):
-        raise ValueError("held-out receipts and archives must match the entire declared panel")
+        raise ValueError(
+            "held-out receipts and archives must match the entire declared panel"
+        )
 
     indexed = {d: {"strategies": {}} for d in distances}
     for r in held:
@@ -68,15 +72,15 @@ def index_heldout(held, declaration, protocol, use_intact):
     return indexed, sorted(arms)
 
 
-def analyze(root):
-    protocol = read(root / "protocol.json")
-    qualification = read(root / "qualification.json")
-    declaration = read(root / "heldout.json")
-    diagnostics = read(root / "diagnostic.json")
-    records = [verified_receipt(root, p) for p in sorted((root / "receipts").glob("*.json"))]
-    held = [r for r in records if r["stage"] == "heldout"]
-    indexed, arms = index_heldout(held, declaration, protocol, qualification["use_intact"])
-    bands = {"all": list(indexed), "interior": protocol["interior"], "outer": protocol["outer"]}
+def analyze_panel(held, declaration, protocol, qualification):
+    indexed, arms = index_heldout(
+        held, declaration, protocol, qualification["use_intact"]
+    )
+    bands = {
+        "all": list(indexed),
+        "interior": protocol["interior"],
+        "outer": protocol["outer"],
+    }
     costs = {}
     comparisons = {}
     for band, distances in bands.items():
@@ -94,6 +98,7 @@ def analyze(root):
                 (names[2], names[0]),
                 (names[1], names[0]),
                 *((n, fixed) for n in names),
+                *((n, "fixed-1.0") for n in names if fixed != "fixed-1.0"),
             ):
                 c = comparison(pairs, candidate, base)
                 c["identical_commands"] = sum(
@@ -116,6 +121,58 @@ def analyze(root):
 
     positive_seeds = [s for s in SEEDS if saves(s, 1e-9)]
     gate = saves(SEEDS[0], 10) and len(positive_seeds) >= 2
+    selected = f"fixed-{qualification['fixed_baseline']}"
+
+    def fixed_savings(seed, margin):
+        pair = comparisons["all"][f"live-{seed}/{selected}"]
+        return (
+            pair["missed"] == 0
+            and pair["shared"] > 0
+            and pair["mean_deltas"]["cost_kg"] <= -margin
+        )
+
+    return dict(
+        arm_costs=costs,
+        comparisons=comparisons,
+        positive_seeds=positive_seeds,
+        live_promotion=gate,
+        heldout_flights=len(held),
+        live_beats_fixed=fixed_savings(SEEDS[0], 10)
+        and sum(fixed_savings(seed, 1e-9) for seed in SEEDS) >= 2,
+    ), indexed
+
+
+def analyze(root):
+    protocol = read(root / "protocol.json")
+    qualification = read(root / "qualification.json")
+    declaration = read(root / "heldout.json")
+    diagnostics = read(root / "diagnostic.json")
+    records = [
+        verified_receipt(root, p) for p in sorted((root / "receipts").glob("*.json"))
+    ]
+    held = [r for r in records if r["stage"] == "heldout"]
+    summary, indexed = analyze_panel(held, declaration, protocol, qualification)
+    confirmation = None
+    if protocol.get("terminal_backend") == "native":
+        for r in records:
+            out = r["outcome"]
+            if (
+                not r["intact"]
+                or out["poly_work"]
+                or out["first_poly_command"] is not None
+                or (
+                    out["handoff"] is not None
+                    and not out["first_terminal_transfer_command_applied"]
+                )
+            ):
+                raise ValueError(f"non-native control in {r['archive']}")
+        extra = [r for r in records if r["stage"] == "confirmation"]
+        confirmation, _ = analyze_panel(
+            extra,
+            read(root / "confirmation.json"),
+            dict(protocol, **protocol["confirmation"]),
+            qualification,
+        )
     prep = [r for r in records if r["stage"].startswith("prep-")]
     probes = []
     for d in ANCHORS:
@@ -171,10 +228,8 @@ def analyze(root):
     return dict(
         qualification=qualification,
         protocol_version=protocol["version"],
-        arm_costs=costs,
-        comparisons=comparisons,
-        positive_seeds=positive_seeds,
-        live_promotion=gate,
+        **summary,
+        confirmation=confirmation,
         prep_probes=probes,
         hold_effects=effects,
         proof_archives=len(records),
@@ -185,7 +240,6 @@ def analyze(root):
         * protocol["batches"]
         * len(MODES)
         * len(SEEDS),
-        heldout_flights=len(held),
         diagnostics=diagnostics,
     )
 

@@ -2,9 +2,11 @@
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+import hashlib
 import math
 from pathlib import Path
 import random
+import struct
 from statistics import mean
 
 import torch
@@ -22,6 +24,8 @@ MENU = (1.0, 0.75, 1.25)
 ANCHORS = (400, 800, 1200)
 INTERIOR = (575, 607, 641, 677, 950, 981, 1013, 1047)
 OUTER = (1350, 1390, 1430, 1470)
+CONFIRM_INTERIOR = (583, 603, 653, 669, 957, 989, 1007, 1039)
+CONFIRM_OUTER = (1335, 1375, 1415, 1455)
 BANDS = ((360, 540), (720, 900), (1090, 1230))
 BATCHES, BATCH_SIZE = 12, 16
 FEATURES = (
@@ -133,7 +137,7 @@ def train_draws(seed):
     ]
 
 
-def protocol(root):
+def protocol(root, native_reference=None):
     code = [
         "transfer_update_study.py",
         "transfer_update_analysis.py",
@@ -144,7 +148,7 @@ def protocol(root):
         "landing_objective.py",
         "learner.py",
     ]
-    return dict(
+    settings = dict(
         version=1,
         seeds=SEEDS,
         modes=MODES,
@@ -174,6 +178,48 @@ def protocol(root):
         hybrid_gate="nominal 400/800/1200 full target landings, matching intact prefix and handoff, reflected prefix at 800 m, repeated-hold tape equivalence. Report any post-handoff handedness and limit claims to the tested direction.",
         fallback="if terminal hybrid fails, preserve its receipts and separately qualify the intact terminal chain before comparing timing under that chain",
     )
+
+    if native_reference is not None:
+        settings.update(
+            version=2,
+            terminal_backend="native",
+            ordinary_reference=ordinary_reference(native_reference),
+            confirmation=dict(interior=CONFIRM_INTERIOR, outer=CONFIRM_OUTER),
+            fixed_gate="On each panel the primary live seed must retain the selected fixed control's landings and save >=10 kg-equivalent; >=2/3 seeds must save cost. Also report nominal.",
+            decision_scope="Require the timing decision independently on the historical geometry panel and the new confirmation panel.",
+        )
+        del settings["hybrid_gate"], settings["fallback"]
+    return settings
+
+
+def ordinary_reference(suite):
+    reference = {}
+    for distance, label in zip(ANCHORS, ("short", "nominal", "long")):
+        name = f"transfer_guidance_route_angle_radii_empty_r00_{label}_seed_00_current"
+        run = suite.resolve() / "runs" / name
+        manifest = read(run / "manifest.json")
+        commands = hashlib.sha256()
+        for action in read(run / "actions.json"):
+            command = action["command"]
+            commands.update(
+                struct.pack(
+                    "<Qdd",
+                    action["physics_step"],
+                    command["throttle_frac"],
+                    command["target_attitude_rad"],
+                )
+            )
+        reference[distance] = dict(
+            run=str(run),
+            actions_file_sha256=digest(run / "actions.json"),
+            manifest_sha256=digest(run / "manifest.json"),
+            commands_sha256=commands.hexdigest(),
+            physical=manifest["physical_outcome"],
+            mission=manifest["mission_outcome"],
+            flight_time_s=manifest["sim_time_s"],
+            fuel_kg=manifest["summary"]["fuel_used_kg"],
+        )
+    return reference
 
 
 def decision(
@@ -260,18 +306,20 @@ def verified_receipt(root, path):
     manifest = root / "trials" / path.name
     trial = read(manifest)
     archive = root / "evidence" / row["archive"]
-    if row["manifest_sha256"] != digest(manifest) or row["archive_sha256"] != digest(archive):
-        raise ValueError(f"changed archive or trial declaration for {path.name}")
-    if any(row[k] != trial[k] for k in ("stage", "arm", "distance", "mirror", "intact")) or (
-        row["prepare"] != trial["preparation"]
+    if row["manifest_sha256"] != digest(manifest) or row["archive_sha256"] != digest(
+        archive
     ):
+        raise ValueError(f"changed archive or trial declaration for {path.name}")
+    if any(
+        row[k] != trial[k] for k in ("stage", "arm", "distance", "mirror", "intact")
+    ) or (row["prepare"] != trial["preparation"]):
         raise ValueError(f"receipt does not describe its declared flight: {path.name}")
 
     captured = _read_transfer_archive(archive)
     proof = captured["proof.json"]
-    if row["manifest_sha256"] not in {item["sha256"] for item in proof["input_files"]} or any(
-        row["proof"].get(key) != value for key, value in proof.items()
-    ):
+    if row["manifest_sha256"] not in {
+        item["sha256"] for item in proof["input_files"]
+    } or any(row["proof"].get(key) != value for key, value in proof.items()):
         raise ValueError(f"receipt differs from sealed flight proof: {path.name}")
     outcome = measure(captured["outcome.json"], row["trace"])
     if row["outcome"] != outcome or row["cost"] != cost_kg(outcome):
@@ -458,6 +506,75 @@ def mirror_error(positive, negative):
     return max(errors)
 
 
+def qualify_native(pool, root, reference):
+    jobs = [job("qual", f"fixed-{m}", d, intact=True) for d in ANCHORS for m in MENU]
+    jobs.append(job("qual", "fixed-1.0", 800, mirror=True, intact=True))
+    rows = run_jobs(pool, root, jobs)
+    index = {(r["arm"], r["distance"], r["mirror"]): r["outcome"] for r in rows}
+    for row in rows:
+        out = row["outcome"]
+        if (
+            out["poly_work"]
+            or out["first_poly_command"] is not None
+            or (
+                out["handoff"] is not None
+                and not out["first_terminal_transfer_command_applied"]
+            )
+        ):
+            raise ValueError(
+                "terminal actuator ownership differs from the native baseline"
+            )
+    for d in ANCHORS:
+        out, ref = index["fixed-1.0", d, False], reference[str(d)]
+        if not (
+            out["landed"]
+            and out["first_terminal_transfer_command_applied"]
+            and all(
+                out[k] == ref[k]
+                for k in ("commands_sha256", "physical", "mission", "flight_time_s")
+            )
+            and abs(out["fuel_kg"] - ref["fuel_kg"]) < 1e-8
+        ):
+            raise ValueError(
+                f"ordinary controller comparison failed at {d} m: {out['commands_sha256']} vs {ref['commands_sha256']}"
+            )
+    pair = sorted(
+        (r for r in rows if r["arm"] == "fixed-1.0" and r["distance"] == 800),
+        key=lambda r: r["mirror"],
+    )
+    pos, neg = [r["outcome"] for r in pair]
+    commands = mirror_commands(*(root / "evidence" / r["archive"] for r in pair))
+    prefix = commands["transfer_owned_prefix"]
+    if not (
+        neg["landed"]
+        and mirror_error(pos, neg) < 1e-6
+        and abs(pos["fuel_kg"] - neg["fuel_kg"]) < 0.01
+        and abs(pos["flight_time_s"] - neg["flight_time_s"]) < 0.01
+        and prefix["fully_aligned"]
+        and prefix["command_count"]
+        and max(
+            prefix["max_throttle_delta_frac"],
+            prefix["max_reflected_attitude_delta_rad"],
+        )
+        < 1e-6
+    ):
+        raise ValueError("reflected native control differs")
+    holds = hold_checks(root, index, intact=True)
+    if not all(holds.values()):
+        raise ValueError(f"constant action differs across policy interfaces: {holds}")
+    write(
+        root / "qualification.json",
+        dict(
+            anchors=reference,
+            mirror=commands,
+            holds=holds,
+            use_intact=True,
+            fixed_baseline=select_fixed(rows),
+            preparations={d: preparation_release(d, True) for d in ANCHORS},
+        ),
+    )
+
+
 def qualify(pool, root):
     jobs = [
         job("qual", arm, dist, intact=arm == "intact")
@@ -595,7 +712,7 @@ def preparation_release(distance, intact):
     return dict(tick=None, separation=None)
 
 
-def hold_checks(root, index):
+def hold_checks(root, index, intact=False):
     init_worker(root)
     results = {}
 
@@ -610,7 +727,7 @@ def hold_checks(root, index):
         for mult in MENU:
             for mode in MODES:
                 cb = Guidance(mode, d, model=Constant(mult))
-                out, _, _ = fly(NATIVE, scenario_for(d), cb)
+                out, _, _ = fly(NATIVE, scenario_for(d), cb, intact=intact)
                 ref = index[f"fixed-{mult}", d, False]
                 results[f"{mode}-{d}-{mult}"] = all(
                     out[k] == ref[k]
@@ -649,6 +766,21 @@ def evaluate(pool, root):
         root / "heldout.json",
         dict(rows=[[r["distance"], r["arm"], r["archive"]] for r in rows]),
     )
+    confirmation = read(root / "protocol.json").get("confirmation")
+    if confirmation:
+        extra = run_jobs(
+            pool,
+            root,
+            [
+                job("confirmation", arm, d, intact=True)
+                for d in (*confirmation["interior"], *confirmation["outer"])
+                for arm in arms
+            ],
+        )
+        record(
+            root / "confirmation.json",
+            dict(rows=[[r["distance"], r["arm"], r["archive"]] for r in extra]),
+        )
     diagnostics = run_jobs(
         pool,
         root,
@@ -697,15 +829,23 @@ def main():
     ap.add_argument("root", type=Path)
     ap.add_argument("stage", choices=("freeze", "qualify", "train", "evaluate"))
     ap.add_argument("--workers", type=int, default=9)
+    ap.add_argument(
+        "--native-reference",
+        type=Path,
+        help="On freeze, use native terminal control throughout and qualify against this ordinary simulator suite.",
+    )
     args = ap.parse_args()
+    if args.native_reference is not None and args.stage != "freeze":
+        ap.error("--native-reference is selected at freeze")
     root = args.root.resolve()
     if args.stage == "freeze":
         for name in ("receipts", "scenarios", "evidence", "trials", "training"):
             (root / name).mkdir()
-        for dist in (*ANCHORS, *INTERIOR, *OUTER):
+        extra = (*CONFIRM_INTERIOR, *CONFIRM_OUTER) if args.native_reference else ()
+        for dist in (*ANCHORS, *INTERIOR, *OUTER, *extra):
             write(scenario_path(root, dist), scenario_for(dist))
         write(scenario_path(root, 800, True), scenario_for(800, mirror=True))
-        write(root / "protocol.json", protocol(root))
+        write(root / "protocol.json", protocol(root, args.native_reference))
         return
     conf = read(root / "protocol.json")
     if digest(root / "pd_coast_native.so") != conf["native"] or any(
@@ -718,7 +858,10 @@ def main():
         args.workers, initializer=init_worker, initargs=(root,)
     ) as pool:
         if args.stage == "qualify":
-            qualify(pool, root)
+            if conf.get("terminal_backend") == "native":
+                qualify_native(pool, root, conf["ordinary_reference"])
+            else:
+                qualify(pool, root)
         if args.stage == "train":
             q = read(root / "qualification.json")
             arms = list(

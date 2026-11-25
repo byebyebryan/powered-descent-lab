@@ -29,7 +29,11 @@ later code and documentation housekeeping does not create a new flight capture.
 | Review the accepted finite-burn interface and qualified flat timed-entry task | [Poly Landing plan](poly_landing_controller_plan.md) |
 | Plan a bounded learned coast-or-ignite policy over the fixed landing controller | [RL coast and ignition plan](rl_coast_ignite_plan.md) |
 
-## Current airborne RL checkpoint
+<a id="current-airborne-rl-checkpoint"></a>
+
+## Current transfer and airborne RL checkpoint
+
+Start with the [learned-guidance research objective](guidance.md#research-objective-for-learned-guidance) and the [next transfer experiment](transfer_guidance_generalization_plan.md). In the repaired native study, all nine learned policies landed on all 24 scored flat routes. The next pass asks whether RL can choose a physical guidance target itself and extend from level to uphill and downhill transfers through training.
 
 All nine strategies landed the same 143/144 fresh starts in the
 [airborne selection study](airborne_selection_results.md). The fixed lateral
@@ -39,7 +43,9 @@ request saved more fuel and time than the primary PPO. After the
 deliberate waits. The [flat transfer experiment](flat_transfer_feedback_results.md)
 qualified the handoff to repaired Poly. Live and scheduled PPO produced the
 same held-out flight commands for all three seeds. Fixed 0.75 matched the
-primary live policy on all 12 held-out distances.
+primary live policy on all 12 held-out distances. In the [repaired native transfer
+comparison](native_transfer_feedback_results.md), live and scheduled PPO produced
+identical actuator commands on all 72 matched seed–distance pairs across two panels.
 
 The [November 21 checkpoint](airborne_rl_checkpoint.md) records the earlier
 training runs, six frozen policies and retained reports. The
