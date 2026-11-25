@@ -1,0 +1,654 @@
+{
+  "exposure_sha256": "e16eabcf495e0a0c00902124f7f7bbe2bf7ed6e07ef03a0c250748fceb8b2fb2",
+  "rows": [
+    {
+      "block": "short-01",
+      "distance_band": "short",
+      "distance_m": 541,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "short-01-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "short-01",
+      "distance_band": "short",
+      "distance_m": 541,
+      "elevation_group": "uphill",
+      "elevation_m": 108,
+      "id": "short-01-uphill",
+      "withhold_cell_from_fit": true
+    },
+    {
+      "block": "short-01",
+      "distance_band": "short",
+      "distance_m": 541,
+      "elevation_group": "downhill",
+      "elevation_m": -108,
+      "id": "short-01-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "short-02",
+      "distance_band": "short",
+      "distance_m": 570,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "short-02-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "short-02",
+      "distance_band": "short",
+      "distance_m": 570,
+      "elevation_group": "uphill",
+      "elevation_m": 114,
+      "id": "short-02-uphill",
+      "withhold_cell_from_fit": true
+    },
+    {
+      "block": "short-02",
+      "distance_band": "short",
+      "distance_m": 570,
+      "elevation_group": "downhill",
+      "elevation_m": -114,
+      "id": "short-02-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "short-03",
+      "distance_band": "short",
+      "distance_m": 591,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "short-03-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "short-03",
+      "distance_band": "short",
+      "distance_m": 591,
+      "elevation_group": "uphill",
+      "elevation_m": 153,
+      "id": "short-03-uphill",
+      "withhold_cell_from_fit": true
+    },
+    {
+      "block": "short-03",
+      "distance_band": "short",
+      "distance_m": 591,
+      "elevation_group": "downhill",
+      "elevation_m": -153,
+      "id": "short-03-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "short-04",
+      "distance_band": "short",
+      "distance_m": 617,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "short-04-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "short-04",
+      "distance_band": "short",
+      "distance_m": 617,
+      "elevation_group": "uphill",
+      "elevation_m": 114,
+      "id": "short-04-uphill",
+      "withhold_cell_from_fit": true
+    },
+    {
+      "block": "short-04",
+      "distance_band": "short",
+      "distance_m": 617,
+      "elevation_group": "downhill",
+      "elevation_m": -114,
+      "id": "short-04-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "short-05",
+      "distance_band": "short",
+      "distance_m": 618,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "short-05-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "short-05",
+      "distance_band": "short",
+      "distance_m": 618,
+      "elevation_group": "uphill",
+      "elevation_m": 77,
+      "id": "short-05-uphill",
+      "withhold_cell_from_fit": true
+    },
+    {
+      "block": "short-05",
+      "distance_band": "short",
+      "distance_m": 618,
+      "elevation_group": "downhill",
+      "elevation_m": -77,
+      "id": "short-05-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "short-06",
+      "distance_band": "short",
+      "distance_m": 620,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "short-06-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "short-06",
+      "distance_band": "short",
+      "distance_m": 620,
+      "elevation_group": "uphill",
+      "elevation_m": 152,
+      "id": "short-06-uphill",
+      "withhold_cell_from_fit": true
+    },
+    {
+      "block": "short-06",
+      "distance_band": "short",
+      "distance_m": 620,
+      "elevation_group": "downhill",
+      "elevation_m": -152,
+      "id": "short-06-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "short-07",
+      "distance_band": "short",
+      "distance_m": 625,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "short-07-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "short-07",
+      "distance_band": "short",
+      "distance_m": 625,
+      "elevation_group": "uphill",
+      "elevation_m": 47,
+      "id": "short-07-uphill",
+      "withhold_cell_from_fit": true
+    },
+    {
+      "block": "short-07",
+      "distance_band": "short",
+      "distance_m": 625,
+      "elevation_group": "downhill",
+      "elevation_m": -47,
+      "id": "short-07-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "short-08",
+      "distance_band": "short",
+      "distance_m": 645,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "short-08-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "short-08",
+      "distance_band": "short",
+      "distance_m": 645,
+      "elevation_group": "uphill",
+      "elevation_m": 93,
+      "id": "short-08-uphill",
+      "withhold_cell_from_fit": true
+    },
+    {
+      "block": "short-08",
+      "distance_band": "short",
+      "distance_m": 645,
+      "elevation_group": "downhill",
+      "elevation_m": -93,
+      "id": "short-08-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-01",
+      "distance_band": "middle",
+      "distance_m": 681,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "middle-01-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-01",
+      "distance_band": "middle",
+      "distance_m": 681,
+      "elevation_group": "uphill",
+      "elevation_m": 154,
+      "id": "middle-01-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-01",
+      "distance_band": "middle",
+      "distance_m": 681,
+      "elevation_group": "downhill",
+      "elevation_m": -154,
+      "id": "middle-01-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-02",
+      "distance_band": "middle",
+      "distance_m": 717,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "middle-02-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-02",
+      "distance_band": "middle",
+      "distance_m": 717,
+      "elevation_group": "uphill",
+      "elevation_m": 97,
+      "id": "middle-02-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-02",
+      "distance_band": "middle",
+      "distance_m": 717,
+      "elevation_group": "downhill",
+      "elevation_m": -97,
+      "id": "middle-02-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-03",
+      "distance_band": "middle",
+      "distance_m": 737,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "middle-03-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-03",
+      "distance_band": "middle",
+      "distance_m": 737,
+      "elevation_group": "uphill",
+      "elevation_m": 91,
+      "id": "middle-03-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-03",
+      "distance_band": "middle",
+      "distance_m": 737,
+      "elevation_group": "downhill",
+      "elevation_m": -91,
+      "id": "middle-03-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-04",
+      "distance_band": "middle",
+      "distance_m": 886,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "middle-04-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-04",
+      "distance_band": "middle",
+      "distance_m": 886,
+      "elevation_group": "uphill",
+      "elevation_m": 151,
+      "id": "middle-04-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-04",
+      "distance_band": "middle",
+      "distance_m": 886,
+      "elevation_group": "downhill",
+      "elevation_m": -151,
+      "id": "middle-04-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-05",
+      "distance_band": "middle",
+      "distance_m": 899,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "middle-05-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-05",
+      "distance_band": "middle",
+      "distance_m": 899,
+      "elevation_group": "uphill",
+      "elevation_m": 135,
+      "id": "middle-05-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-05",
+      "distance_band": "middle",
+      "distance_m": 899,
+      "elevation_group": "downhill",
+      "elevation_m": -135,
+      "id": "middle-05-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-06",
+      "distance_band": "middle",
+      "distance_m": 901,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "middle-06-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-06",
+      "distance_band": "middle",
+      "distance_m": 901,
+      "elevation_group": "uphill",
+      "elevation_m": 82,
+      "id": "middle-06-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-06",
+      "distance_band": "middle",
+      "distance_m": 901,
+      "elevation_group": "downhill",
+      "elevation_m": -82,
+      "id": "middle-06-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-07",
+      "distance_band": "middle",
+      "distance_m": 916,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "middle-07-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-07",
+      "distance_band": "middle",
+      "distance_m": 916,
+      "elevation_group": "uphill",
+      "elevation_m": 96,
+      "id": "middle-07-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-07",
+      "distance_band": "middle",
+      "distance_m": 916,
+      "elevation_group": "downhill",
+      "elevation_m": -96,
+      "id": "middle-07-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-08",
+      "distance_band": "middle",
+      "distance_m": 920,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "middle-08-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-08",
+      "distance_band": "middle",
+      "distance_m": 920,
+      "elevation_group": "uphill",
+      "elevation_m": 158,
+      "id": "middle-08-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "middle-08",
+      "distance_band": "middle",
+      "distance_m": 920,
+      "elevation_group": "downhill",
+      "elevation_m": -158,
+      "id": "middle-08-downhill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-01",
+      "distance_band": "long",
+      "distance_m": 956,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "long-01-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-01",
+      "distance_band": "long",
+      "distance_m": 956,
+      "elevation_group": "uphill",
+      "elevation_m": 114,
+      "id": "long-01-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-01",
+      "distance_band": "long",
+      "distance_m": 956,
+      "elevation_group": "downhill",
+      "elevation_m": -114,
+      "id": "long-01-downhill",
+      "withhold_cell_from_fit": true
+    },
+    {
+      "block": "long-02",
+      "distance_band": "long",
+      "distance_m": 986,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "long-02-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-02",
+      "distance_band": "long",
+      "distance_m": 986,
+      "elevation_group": "uphill",
+      "elevation_m": 104,
+      "id": "long-02-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-02",
+      "distance_band": "long",
+      "distance_m": 986,
+      "elevation_group": "downhill",
+      "elevation_m": -104,
+      "id": "long-02-downhill",
+      "withhold_cell_from_fit": true
+    },
+    {
+      "block": "long-03",
+      "distance_band": "long",
+      "distance_m": 1012,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "long-03-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-03",
+      "distance_band": "long",
+      "distance_m": 1012,
+      "elevation_group": "uphill",
+      "elevation_m": 40,
+      "id": "long-03-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-03",
+      "distance_band": "long",
+      "distance_m": 1012,
+      "elevation_group": "downhill",
+      "elevation_m": -40,
+      "id": "long-03-downhill",
+      "withhold_cell_from_fit": true
+    },
+    {
+      "block": "long-04",
+      "distance_band": "long",
+      "distance_m": 1020,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "long-04-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-04",
+      "distance_band": "long",
+      "distance_m": 1020,
+      "elevation_group": "uphill",
+      "elevation_m": 73,
+      "id": "long-04-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-04",
+      "distance_band": "long",
+      "distance_m": 1020,
+      "elevation_group": "downhill",
+      "elevation_m": -73,
+      "id": "long-04-downhill",
+      "withhold_cell_from_fit": true
+    },
+    {
+      "block": "long-05",
+      "distance_band": "long",
+      "distance_m": 1022,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "long-05-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-05",
+      "distance_band": "long",
+      "distance_m": 1022,
+      "elevation_group": "uphill",
+      "elevation_m": 159,
+      "id": "long-05-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-05",
+      "distance_band": "long",
+      "distance_m": 1022,
+      "elevation_group": "downhill",
+      "elevation_m": -159,
+      "id": "long-05-downhill",
+      "withhold_cell_from_fit": true
+    },
+    {
+      "block": "long-06",
+      "distance_band": "long",
+      "distance_m": 1031,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "long-06-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-06",
+      "distance_band": "long",
+      "distance_m": 1031,
+      "elevation_group": "uphill",
+      "elevation_m": 94,
+      "id": "long-06-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-06",
+      "distance_band": "long",
+      "distance_m": 1031,
+      "elevation_group": "downhill",
+      "elevation_m": -94,
+      "id": "long-06-downhill",
+      "withhold_cell_from_fit": true
+    },
+    {
+      "block": "long-07",
+      "distance_band": "long",
+      "distance_m": 1052,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "long-07-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-07",
+      "distance_band": "long",
+      "distance_m": 1052,
+      "elevation_group": "uphill",
+      "elevation_m": 138,
+      "id": "long-07-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-07",
+      "distance_band": "long",
+      "distance_m": 1052,
+      "elevation_group": "downhill",
+      "elevation_m": -138,
+      "id": "long-07-downhill",
+      "withhold_cell_from_fit": true
+    },
+    {
+      "block": "long-08",
+      "distance_band": "long",
+      "distance_m": 1084,
+      "elevation_group": "flat",
+      "elevation_m": 0,
+      "id": "long-08-flat",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-08",
+      "distance_band": "long",
+      "distance_m": 1084,
+      "elevation_group": "uphill",
+      "elevation_m": 104,
+      "id": "long-08-uphill",
+      "withhold_cell_from_fit": false
+    },
+    {
+      "block": "long-08",
+      "distance_band": "long",
+      "distance_m": 1084,
+      "elevation_group": "downhill",
+      "elevation_m": -104,
+      "id": "long-08-downhill",
+      "withhold_cell_from_fit": true
+    }
+  ],
+  "schema": "matched-transfer-evaluation-panel-v1"
+}
