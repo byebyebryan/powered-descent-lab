@@ -71,13 +71,15 @@ fn coordinated_touchdown_removes_small_inherited_tilt_only_when_body_safe() {
     let view = ControllerView::new(&ctx, &observation);
     let mut state = controller.compute_command_state(&view, false);
     state.target_attitude_rad = -0.06;
-    let command = controller.touchdown_cut_command(&view, &state).unwrap();
+    let command = controller
+        .touchdown_cut_command(&view, &state, true)
+        .unwrap();
     assert_eq!(command.target_attitude_rad, 0.0);
     assert!(controller.touchdown_settle_active);
     controller.reset_state();
     observation.target_dx_m = -17.0;
     let view = ControllerView::new(&ctx, &observation);
-    controller.touchdown_cut_command(&view, &state);
+    controller.touchdown_cut_command(&view, &state, true);
     assert!(!controller.touchdown_settle_active);
 }
 
@@ -130,7 +132,9 @@ fn ballistic_body_centering_recenters_slow_drift_without_spending_vertical_autho
                 .with_ballistic_landing_braking_guard()
                 .with_ballistic_landing_body_centering();
             let state = baseline.compute_command_state(&view, false);
-            let command = controller.touchdown_cut_command(&view, &state).unwrap();
+            let command = controller
+                .touchdown_cut_command(&view, &state, true)
+                .unwrap();
             assert!(command.target_attitude_rad * side < 0.0);
             let applied = ctx.vehicle.min_throttle_frac
                 + command.throttle_frac * (1.0 - ctx.vehicle.min_throttle_frac);
@@ -193,10 +197,15 @@ fn ballistic_braking_guard_reuses_rescue_above_final_height() {
     let mut state = baseline.compute_command_state(&view, false);
     state.throttle_frac = 0.1;
     state.target_attitude_rad = 0.0;
-    assert!(!baseline.ballistic_braking_guard_active(&view, &state));
-    assert!(guard.ballistic_braking_guard_active(&view, &state));
-    assert!(baseline.touchdown_cut_command(&view, &state).is_none());
-    let command = guard.touchdown_cut_command(&view, &state).unwrap();
+    assert!(!baseline.braking_guard_active(&view, &state, true));
+    assert!(baseline.braking_guard_active(&view, &state, false));
+    assert!(guard.braking_guard_active(&view, &state, true));
+    assert!(
+        baseline
+            .touchdown_cut_command(&view, &state, true)
+            .is_none()
+    );
+    let command = guard.touchdown_cut_command(&view, &state, true).unwrap();
     let applied = ctx.vehicle.min_throttle_frac
         + command.throttle_frac * (1.0 - ctx.vehicle.min_throttle_frac);
     let required = observation.gravity_mps2
@@ -208,12 +217,10 @@ fn ballistic_braking_guard_reuses_rescue_above_final_height() {
     assert!(applied * ctx.vehicle.max_thrust_n / observation.mass_kg + 1e-9 >= required);
     assert_eq!(command.target_attitude_rad, 0.0);
     state.throttle_frac = 1.0;
-    assert!(!guard.ballistic_braking_guard_active(&view, &state));
+    assert!(!guard.braking_guard_active(&view, &state, true));
     observation.velocity_mps.y = 5.0;
     state.throttle_frac = 0.0;
-    assert!(
-        !guard.ballistic_braking_guard_active(&ControllerView::new(&ctx, &observation), &state)
-    );
+    assert!(!guard.braking_guard_active(&ControllerView::new(&ctx, &observation), &state, true));
 }
 
 #[test]
@@ -228,10 +235,10 @@ fn ballistic_braking_guard_preserves_final_height_rescue() {
     let mut baseline = TerminalPdgController::default();
     let mut guard = TerminalPdgController::default().with_ballistic_landing_braking_guard();
     let state = baseline.compute_command_state(&view, false);
-    assert!(!guard.ballistic_braking_guard_active(&view, &state));
+    assert!(!guard.braking_guard_active(&view, &state, true));
     assert_eq!(
-        baseline.touchdown_cut_command(&view, &state),
-        guard.touchdown_cut_command(&view, &state)
+        baseline.touchdown_cut_command(&view, &state, true),
+        guard.touchdown_cut_command(&view, &state, true)
     );
 }
 
@@ -954,6 +961,28 @@ fn command_throttle_conversion_inverts_minimum_throttle_mapping() {
     let reconstructed_applied = min_throttle_frac + command * (1.0 - min_throttle_frac);
 
     assert!((reconstructed_applied - applied_throttle_frac).abs() < 1e-9);
+}
+
+#[test]
+fn standalone_terminal_does_not_reverse_descent_with_engine_minimum() {
+    let (mut ctx, _) = ballistic_duration_query_fixture();
+    ctx.vehicle.dry_mass_kg = 7601.386;
+    let mut state = pd_core::SimulationState::new(&ctx).unwrap();
+    // Near the turning point on descending-000, relative to the destination.
+    state.position_m = pd_core::Vec2::new(-29.7033, 84.516);
+    state.velocity_mps = pd_core::Vec2::new(5.1073, -0.00337);
+    state.attitude_rad = -0.0673;
+    state.fuel_kg = 4032.148;
+    let observation = state.build_observation(&ctx);
+    let frame = TerminalPdgController::default().update(&ctx, &observation);
+
+    assert!(frame.command.throttle_frac > 0.0);
+    state.set_command(frame.command);
+    state.step(&ctx);
+
+    // A positive command is scaled by the engine minimum. The old
+    // unconverted command made the ship accelerate upward at this state.
+    assert!(state.velocity_mps.y < observation.velocity_mps.y);
 }
 
 #[test]

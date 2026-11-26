@@ -664,11 +664,18 @@ impl TerminalPdgController {
                 view.ctx.vehicle.min_throttle_frac,
             )
         } else {
-            allocate_accel_command(
+            let mut command = allocate_accel_command(
                 required_control_accel(request),
                 max_thrust_accel_mps2,
                 max_tilt_rad,
-            )
+            );
+            // The allocator returns applied thrust. The engine interprets
+            // positive commands over its range from minimum to full thrust.
+            command.throttle_frac = command_throttle_for_applied_throttle(
+                command.throttle_frac,
+                view.ctx.vehicle.min_throttle_frac,
+            );
+            command
         };
 
         TerminalCommandState {
@@ -1491,6 +1498,7 @@ impl TerminalPdgController {
         &self,
         view: &ControllerView<'_>,
         current_state: &TerminalCommandState,
+        routed_direct_transfer: bool,
     ) -> Option<SettledDescentCommand> {
         let touchdown_clearance_m = view.touchdown_clearance_m();
         let settle_handoff_clearance_m = self.config.touchdown_rescue_clearance_m.min(1.0);
@@ -1512,11 +1520,20 @@ impl TerminalPdgController {
         let touchdown_center_limit_m = (view.observation.target_pad_half_width_m
             - view.ctx.vehicle.geometry.touchdown_half_span_m)
             .max(0.0);
+        let centered_for_settle_schedule = dx_m.abs() <= (0.25 * touchdown_center_limit_m);
+        // Above the low-altitude lateral guard, finish moving toward the
+        // center before settled descent starts braking lateral motion.
+        if !routed_direct_transfer
+            && touchdown_clearance_m > self.config.lateral_hold_alt_m
+            && !centered_for_settle_schedule
+            && vx_mps.abs() > self.config.touchdown_zero_vx_mps
+        {
+            return None;
+        }
         let inside_touchdown_footprint = dx_m.abs() <= touchdown_center_limit_m;
         let near_touchdown_edge = dx_m.abs() > (0.5 * touchdown_center_limit_m);
         let meaningful_lateral_speed = vx_mps.abs() > self.config.touchdown_zero_vx_mps;
         let meaningful_lateral_error = near_touchdown_edge || meaningful_lateral_speed;
-        let centered_for_settle_schedule = dx_m.abs() <= (0.25 * touchdown_center_limit_m);
         let settle_schedule_active = current_state.mode == GuidanceMode::LatestSafe
             && (centered_for_settle_schedule || inside_touchdown_footprint)
             && !meaningful_lateral_speed;
@@ -1622,13 +1639,14 @@ impl TerminalPdgController {
             .max(self.config.touchdown_zero_vy_mps)
     }
 
-    fn ballistic_braking_guard_active(
+    fn braking_guard_active(
         &self,
         view: &ControllerView<'_>,
         current_state: &TerminalCommandState,
+        routed_direct_transfer: bool,
     ) -> bool {
         let height = view.touchdown_clearance_m();
-        if !self.ballistic_landing_braking_guard_enabled
+        if (routed_direct_transfer && !self.ballistic_landing_braking_guard_enabled)
             || height <= self.config.touchdown_rescue_clearance_m
         {
             return false;
@@ -1659,7 +1677,12 @@ impl TerminalPdgController {
             minimum + raw * (1.0 - minimum)
         };
         let nominal_ay = max_accel * applied * current_state.target_attitude_rad.cos();
+        // Ordinary arrivals need earlier recovery when their tilted thrust
+        // cannot arrest descent at all. The opt-in guard also intervenes
+        // when the craft is braking but cannot meet its contact speed.
         nominal_ay < required_ay
+            && (self.ballistic_landing_braking_guard_enabled
+                || nominal_ay <= view.observation.gravity_mps2)
     }
 
     fn rescue_inside_pad(&self, view: &ControllerView<'_>) -> bool {
@@ -1729,6 +1752,7 @@ impl TerminalPdgController {
         &mut self,
         view: &ControllerView<'_>,
         current_state: &TerminalCommandState,
+        routed_direct_transfer: bool,
     ) -> Option<Command> {
         let touchdown_clearance_m = view.touchdown_clearance_m();
         let dx_m = view.target_dx_m();
@@ -1844,17 +1868,15 @@ impl TerminalPdgController {
         let vertical_rescue = touchdown_clearance_m <= self.config.touchdown_rescue_clearance_m
             && (down_speed > (self.config.touchdown_rescue_vy_ratio * rescue_limit)
                 || low_clearance_trigger);
-        if self.ballistic_terminal_coordination_enabled
+        let braking_guard = self.braking_guard_active(view, current_state, routed_direct_transfer);
+        if (self.ballistic_terminal_coordination_enabled || !routed_direct_transfer)
             && !vertical_rescue
             && !early_lateral_rescue
-            && self.ballistic_braking_guard_active(view, current_state)
+            && braking_guard
         {
             return Some(self.coordinated_braking_command(view, current_state));
         }
-        if vertical_rescue
-            || early_lateral_rescue
-            || self.ballistic_braking_guard_active(view, current_state)
-        {
+        if vertical_rescue || early_lateral_rescue || braking_guard {
             let inside_pad_safe_vx_mps =
                 (safe_touchdown_vx_mps - self.config.touchdown_rescue_vx_margin_mps).max(0.0);
             let early_rescue_tilt_rad =
@@ -2168,9 +2190,10 @@ impl TerminalPdgController {
             GuidanceMode::LatestSafe => "terminal pdg latest safe brake",
         };
 
-        let touchdown_command = self.touchdown_cut_command(&view, &command_state);
+        let touchdown_command =
+            self.touchdown_cut_command(&view, &command_state, routed_direct_transfer);
         let settled_descent = if touchdown_command.is_none() {
-            self.settled_descent_command(&view, &command_state)
+            self.settled_descent_command(&view, &command_state, routed_direct_transfer)
         } else {
             None
         };
@@ -2279,7 +2302,7 @@ impl TerminalPdgController {
         if self.ballistic_landing_braking_guard_enabled {
             builder = builder.metric(
                 "guidance.ballistic_braking_guard_active",
-                self.ballistic_braking_guard_active(&view, &command_state),
+                self.braking_guard_active(&view, &command_state, routed_direct_transfer),
             );
         }
 

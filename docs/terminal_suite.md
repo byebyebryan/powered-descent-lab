@@ -676,7 +676,34 @@ Current implementation:
 This means the suite is no longer a provisional seeded approximation of the
 intended selector model. The selector model is now the execution model.
 
-## Latest Controller Checkpoint
+## Standalone Terminal PDG throttle correction
+
+Terminal PDG converts the allocator’s applied-thrust request to the engine’s
+minimum-to-full command scale. During an airborne approach, it keeps lateral
+guidance active above the low-altitude guard while the ship is outside the
+pad’s central window and still moving sideways. It reuses coordinated braking
+when tilted thrust cannot slow an unsafe descent.
+
+On the matched mixed-start development panel, the corrected controller landed
+20/20 ordinary starts and their 20 reflections. All eight grounded transfers
+matched the prior commands, states, and phase timing exactly. The standalone
+airborne fix removed the 17.7 m climb on descending-000 and recovered the prior
+near-contact timeout. Each corrected flight matched an exact repeat and three
+command replays.
+
+Across all 756 resolved inputs from `terminal_bot_lab_full`, the correction
+preserved 686 verified landings and added 22. This count includes every resolved
+input and uses the physical outcome, mission result, and exact command replay
+from each run. The historical scorecard below uses its original classified
+denominator.
+
+The standard browser view uses the recorded paths and destination pad to frame
+the thumbnails and trajectory details. Flights from the same start share
+bounds. The **Full terrain** control shows the entire terrain extent in the
+detail chart. The report was rendered from the saved captures. [Matched flight
+browser](http://starship:8787/reports/40a5ea964f9889bfaaa495de3bfd1a2f036e94f2c928ffd35cd009051fb47988/report.html).
+
+## Historical matrix checkpoint
 
 The current controller behavior includes lateral-cushion preservation when
 projected touchdown is outside the safe touchdown-footprint center. The report
