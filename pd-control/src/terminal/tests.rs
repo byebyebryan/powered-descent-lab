@@ -22,7 +22,7 @@ fn coordinated_braking_preserves_lateral_acceleration_when_lift_fits() {
     state.max_tilt_rad = 1.0;
     for sign in [-1.0, 1.0] {
         state.target_attitude_rad = sign * 0.4;
-        let command = controller.coordinated_braking_command(&view, &state);
+        let command = controller.coordinated_braking_command(&view, &state, None);
         let max_accel = ctx.vehicle.max_thrust_n / observation.mass_kg;
         let nominal_applied = ctx.vehicle.min_throttle_frac
             + state.throttle_frac * (1.0 - ctx.vehicle.min_throttle_frac);
@@ -55,9 +55,113 @@ fn coordinated_braking_saturates_lift_before_sideways_demand() {
     let mut state = controller.compute_command_state(&view, false);
     state.throttle_frac = 1.0;
     state.target_attitude_rad = -0.7;
-    let command = controller.coordinated_braking_command(&view, &state);
+    let command = controller.coordinated_braking_command(&view, &state, None);
     assert_eq!(command.throttle_frac, 1.0);
     assert_eq!(command.target_attitude_rad, 0.0);
+}
+
+#[test]
+fn braking_probe_suppresses_centerward_acceleration_without_reallocating_lift() {
+    let (ctx, mut observation) = ballistic_duration_query_fixture();
+    observation.touchdown_clearance_m = 6.5;
+    observation.velocity_mps.y = -2.5;
+    observation.target_dx_m = 11.0;
+    let view = ControllerView::new(&ctx, &observation);
+    let mut controller = TerminalPdgController::default();
+    let mut state = controller.compute_command_state(&view, false);
+    state.throttle_frac = 0.35;
+    state.max_tilt_rad = 0.8;
+    for angle in [0.4, -0.4] {
+        state.target_attitude_rad = angle;
+        let ordinary = controller.coordinated_braking_command(&view, &state, None);
+        let mut probe = CoordinatedBrakingProbe {
+            suppress_centerward: false,
+            ..Default::default()
+        };
+        let measured = controller.coordinated_braking_command(&view, &state, Some(&mut probe));
+        assert_eq!(ordinary, measured);
+        let expected = probe.sample.unwrap();
+        probe.suppress_centerward = true;
+        let candidate = controller.coordinated_braking_command(&view, &state, Some(&mut probe));
+        let observed = probe.sample.unwrap();
+        assert_eq!(expected.requested_ay_mps2, observed.requested_ay_mps2);
+        assert_eq!(expected.nominal_ax_mps2, observed.nominal_ax_mps2);
+        assert_eq!(observed.suppressed, angle > 0.0);
+        if observed.suppressed {
+            assert_eq!(observed.requested_ax_mps2, 0.0);
+            assert_eq!(candidate.target_attitude_rad, 0.0);
+        } else {
+            assert_eq!(candidate, ordinary);
+        }
+    }
+}
+
+#[test]
+fn settled_centering_mirrors_before_the_late_window_and_preserves_lift() {
+    let (ctx, mut observation) = ballistic_duration_query_fixture();
+    observation.touchdown_clearance_m = 16.0;
+    observation.target_pad_half_width_m = 18.0;
+    let footprint = 18.0 - ctx.vehicle.geometry.touchdown_half_span_m;
+    observation.target_dx_m = 0.6 * footprint;
+    observation.velocity_mps = pd_core::Vec2::new(0.5, -2.5);
+    observation.attitude_rad = 0.04;
+    let mut controller = TerminalPdgController::default();
+    let view = ControllerView::new(&ctx, &observation);
+    let mut state = controller.compute_command_state(&view, false);
+    state.max_tilt_rad = 0.3;
+    let settled = SettledDescentCommand {
+        command: Command {
+            throttle_frac: 0.4,
+            target_attitude_rad: -0.04,
+        },
+        target_down_speed_mps: 2.5,
+    };
+    let (positive, positive_sample) = controller
+        .center_during_settled_descent(&view, &state, settled)
+        .unwrap();
+    assert!(positive.target_attitude_rad > 0.0);
+    assert!(positive_sample.time_budget_s > 0.0);
+    let vehicle = &ctx.vehicle;
+    let nominal_thrust = vehicle.max_thrust_n / observation.mass_kg
+        * (vehicle.min_throttle_frac + (1.0 - vehicle.min_throttle_frac) * 0.4);
+    assert_eq!(
+        positive_sample.requested_ay_mps2,
+        nominal_thrust * 0.04_f64.cos()
+    );
+
+    observation.target_dx_m *= -1.0;
+    observation.velocity_mps.x *= -1.0;
+    observation.attitude_rad *= -1.0;
+    let (negative, negative_sample) = controller
+        .center_during_settled_descent(
+            &ControllerView::new(&ctx, &observation),
+            &state,
+            SettledDescentCommand {
+                command: Command {
+                    target_attitude_rad: 0.04,
+                    ..settled.command
+                },
+                ..settled
+            },
+        )
+        .unwrap();
+    assert_eq!(negative.throttle_frac, positive.throttle_frac);
+    assert_eq!(negative.target_attitude_rad, -positive.target_attitude_rad);
+    assert_eq!(
+        negative_sample.requested_ax_mps2,
+        -positive_sample.requested_ax_mps2
+    );
+
+    observation.touchdown_clearance_m = super::SETTLED_CENTERING_END_CLEARANCE_M;
+    assert!(
+        controller
+            .center_during_settled_descent(
+                &ControllerView::new(&ctx, &observation),
+                &state,
+                settled
+            )
+            .is_none()
+    );
 }
 
 #[test]
@@ -72,14 +176,14 @@ fn coordinated_touchdown_removes_small_inherited_tilt_only_when_body_safe() {
     let mut state = controller.compute_command_state(&view, false);
     state.target_attitude_rad = -0.06;
     let command = controller
-        .touchdown_cut_command(&view, &state, true)
+        .touchdown_cut_command(&view, &state, true, None)
         .unwrap();
     assert_eq!(command.target_attitude_rad, 0.0);
     assert!(controller.touchdown_settle_active);
     controller.reset_state();
     observation.target_dx_m = -17.0;
     let view = ControllerView::new(&ctx, &observation);
-    controller.touchdown_cut_command(&view, &state, true);
+    controller.touchdown_cut_command(&view, &state, true, None);
     assert!(!controller.touchdown_settle_active);
 }
 
@@ -133,7 +237,7 @@ fn ballistic_body_centering_recenters_slow_drift_without_spending_vertical_autho
                 .with_ballistic_landing_body_centering();
             let state = baseline.compute_command_state(&view, false);
             let command = controller
-                .touchdown_cut_command(&view, &state, true)
+                .touchdown_cut_command(&view, &state, true, None)
                 .unwrap();
             assert!(command.target_attitude_rad * side < 0.0);
             let applied = ctx.vehicle.min_throttle_frac
@@ -202,10 +306,12 @@ fn ballistic_braking_guard_reuses_rescue_above_final_height() {
     assert!(guard.braking_guard_active(&view, &state, true));
     assert!(
         baseline
-            .touchdown_cut_command(&view, &state, true)
+            .touchdown_cut_command(&view, &state, true, None)
             .is_none()
     );
-    let command = guard.touchdown_cut_command(&view, &state, true).unwrap();
+    let command = guard
+        .touchdown_cut_command(&view, &state, true, None)
+        .unwrap();
     let applied = ctx.vehicle.min_throttle_frac
         + command.throttle_frac * (1.0 - ctx.vehicle.min_throttle_frac);
     let required = observation.gravity_mps2
@@ -237,8 +343,8 @@ fn ballistic_braking_guard_preserves_final_height_rescue() {
     let state = baseline.compute_command_state(&view, false);
     assert!(!guard.braking_guard_active(&view, &state, true));
     assert_eq!(
-        baseline.touchdown_cut_command(&view, &state, true),
-        guard.touchdown_cut_command(&view, &state, true)
+        baseline.touchdown_cut_command(&view, &state, true, None),
+        guard.touchdown_cut_command(&view, &state, true, None)
     );
 }
 

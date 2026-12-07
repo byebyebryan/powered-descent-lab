@@ -2406,6 +2406,50 @@ fn transfer_experimental_apex_multiplier_rejects_invalid_values_without_enabling
 }
 
 #[test]
+fn transfer_experimental_absolute_apex_target_bypasses_route_adjustments() {
+    let mut controller = TransferPdgController::default();
+    let requested_over_target_m = 187.25;
+
+    controller
+        .set_experimental_apex_target_over_target_m(requested_over_target_m)
+        .unwrap();
+
+    for (route_dx_m, route_dy_m) in [(400.0, 0.0), (800.0, 214.359), (1_200.0, -214.359)] {
+        assert_eq!(
+            controller.boost_apex_target_over_target_m(route_dx_m, route_dy_m),
+            requested_over_target_m
+        );
+    }
+
+    controller.set_experimental_apex_multiplier(0.75).unwrap();
+    assert_eq!(
+        controller.boost_apex_target_over_target_m(800.0, 214.359),
+        (controller.config.boost_apex_height_per_dx * 0.75 * 800.0).clamp(
+            controller.config.boost_apex_height_min_m,
+            controller.config.boost_apex_height_max_m
+        ) + (214.359 * controller.config.boost_apex_height_per_uphill_dy)
+    );
+}
+
+#[test]
+fn transfer_experimental_absolute_apex_target_rejects_invalid_values() {
+    let mut controller = TransferPdgController::default();
+    let nominal = controller.boost_apex_target_over_target_m(800.0, 100.0);
+
+    for target_m in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.01] {
+        assert!(
+            controller
+                .set_experimental_apex_target_over_target_m(target_m)
+                .is_err()
+        );
+        assert_eq!(
+            controller.boost_apex_target_over_target_m(800.0, 100.0),
+            nominal
+        );
+    }
+}
+
+#[test]
 fn transfer_boost_projection_meter_counts_opt_in_model_steps_and_resets() {
     let ctx = uphill_transfer_context();
     let observation = transfer_observation(180.0, -360.0, Vec2::new(30.0, 10.0), 6.0);
@@ -2485,6 +2529,10 @@ fn transfer_experimental_direct_terminal_query_is_read_only_and_matches_update()
     let mut baseline = prepare();
 
     assert!(queried.experimental_direct_terminal_due(&ctx, &observation));
+    assert_eq!(
+        queried.experimental_direct_phase(&ctx, &observation),
+        "terminal"
+    );
     assert!(queried.experimental_direct_terminal_due(&ctx, &observation));
     assert_eq!(queried.phase, TransferPhase::Takeoff);
     assert_eq!(queried.transfer_gate_ready_ticks, 2);

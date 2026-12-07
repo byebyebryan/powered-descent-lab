@@ -35,7 +35,7 @@ def _json_member(data, name):
     return value
 
 
-def _read_transfer_archive(value):
+def _read_transfer_archive(value, *, schema="flat-transfer-proof-v1"):
     path = Path(value).expanduser()
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"transfer archive is missing or unsafe: {path}")
@@ -71,7 +71,7 @@ def _read_transfer_archive(value):
         )
     ) or not isinstance(parsed["transitions.json"], list):
         raise ValueError(f"transfer archive member shape is invalid: {path}")
-    if proof.get("schema") != "flat-transfer-proof-v1":
+    if proof.get("schema") != schema:
         raise ValueError(f"transfer archive proof schema is unsupported: {path}")
     member_hashes = {name: sha256(contents[name]).hexdigest() for name in _HASHED_MEMBERS}
     if proof.get("member_sha256") != member_hashes:

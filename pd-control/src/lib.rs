@@ -16,7 +16,8 @@ pub use controllers::{
 };
 pub use kit::{ControllerFrameBuilder, ControllerView, marker, metric, phase, standard_marker};
 pub use terminal::{
-    TerminalPdgController, TerminalPdgControllerConfig, TerminalPdgResolvedConfigV1,
+    CoordinatedBrakingSample, SettledCenteringSample, TerminalPdgController,
+    TerminalPdgControllerConfig, TerminalPdgResolvedConfigV1,
 };
 pub use transfer::{
     AirborneArrivalController, ArrivalFeedback, ArrivalFrame, ArrivalRequest, ArrivalStatus,

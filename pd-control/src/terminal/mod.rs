@@ -4,6 +4,7 @@ use crate::guidance::{StateTargetRequest, allocate_accel_command, required_contr
 use crate::kit::{ControllerFrameBuilder, ControllerView, metric, phase, standard_marker};
 use crate::{Controller, ControllerFrame, TelemetryValue};
 use pd_core::{Command, Observation, RunContext};
+use serde::Serialize;
 
 mod config;
 mod planning;
@@ -25,6 +26,7 @@ const TERMINAL_GUIDANCE_TIME_FLOOR_S: f64 = 0.5;
 // Local hover-avoidance horizon for centered terminal settle; intentionally
 // independent of the scenario's simulation stop time.
 const SETTLED_DESCENT_TIME_HORIZON_S: f64 = 3.0;
+const SETTLED_CENTERING_END_CLEARANCE_M: f64 = 8.0;
 const TERRAIN_CLEARANCE_MIN_SAMPLE_COUNT: usize = 16;
 const TERRAIN_CLEARANCE_MAX_SAMPLE_COUNT: usize = 96;
 const TERRAIN_CLEARANCE_MAX_TIME_STEP_S: f64 = 0.35;
@@ -121,6 +123,34 @@ fn vertical_authority_tilt_limit_rad(
     required_thrust_ratio
         .acos()
         .min(configured_tilt_limit_rad.max(0.0))
+}
+
+/// Research readback of the coordinated braking command when it wins dispatch.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct CoordinatedBrakingSample {
+    pub tick: u64,
+    pub nominal_ax_mps2: f64,
+    pub requested_ax_mps2: f64,
+    pub requested_ay_mps2: f64,
+    pub suppressed: bool,
+}
+
+#[derive(Default)]
+struct CoordinatedBrakingProbe {
+    suppress_centerward: bool,
+    sample: Option<CoordinatedBrakingSample>,
+    center_during_settle: bool,
+    centering_sample: Option<SettledCenteringSample>,
+}
+
+/// Readback of an opt-in centering command during ordinary settled descent.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct SettledCenteringSample {
+    pub tick: u64,
+    pub time_budget_s: f64,
+    pub reference_inward_speed_mps: f64,
+    pub requested_ax_mps2: f64,
+    pub requested_ay_mps2: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -1639,6 +1669,88 @@ impl TerminalPdgController {
             .max(self.config.touchdown_zero_vy_mps)
     }
 
+    fn center_during_settled_descent(
+        &self,
+        view: &ControllerView<'_>,
+        current_state: &TerminalCommandState,
+        settled: SettledDescentCommand,
+    ) -> Option<(Command, SettledCenteringSample)> {
+        let observation = view.observation;
+        let clearance = view.touchdown_clearance_m();
+        let down_speed = -observation.velocity_mps.y;
+        let vehicle = &view.ctx.vehicle;
+        let dx = view.target_dx_m();
+        let footprint =
+            observation.target_pad_half_width_m - vehicle.geometry.touchdown_half_span_m;
+        let distance = dx.abs();
+        let inward_speed = dx.signum() * observation.velocity_mps.x;
+        let safe_speed = vehicle.safe_touchdown_tangential_speed_mps;
+        let tilt_limit = current_state
+            .max_tilt_rad
+            .min(vehicle.safe_touchdown_attitude_error_rad);
+        if clearance <= SETTLED_CENTERING_END_CLEARANCE_M
+            || clearance > self.config.lateral_hold_alt_m
+            || down_speed <= 0.0
+            || settled.command.throttle_frac <= 0.0
+            || distance <= 0.25 * footprint
+            || distance > footprint
+            || !(0.0..=safe_speed).contains(&inward_speed)
+            || observation.attitude_rad.abs() > tilt_limit
+        {
+            return None;
+        }
+        let max_accel = vehicle.max_thrust_n / observation.mass_kg.max(1.0);
+        let min_throttle = vehicle.min_throttle_frac;
+        let applied = min_throttle + (1.0 - min_throttle) * settled.command.throttle_frac;
+        let ay = max_accel * applied * settled.command.target_attitude_rad.cos();
+        let ax_limit =
+            (ay * tilt_limit.tan()).min((max_accel.powi(2) - ay.powi(2)).max(0.0).sqrt());
+        let braking_accel = self.config.braking_accel_safety * ax_limit;
+        let descent_speed = down_speed
+            .max(settled.target_down_speed_mps)
+            .max(self.config.vy_touch_cap_mps);
+        // Reserve clearance for rescue, a bounded attitude reversal and
+        // leveling, and two controller updates before relying on the trim.
+        let slew_s =
+            (observation.attitude_rad.abs() + 3.0 * tilt_limit) / vehicle.max_rotation_rate_radps;
+        let time_budget_s = (clearance - self.config.touchdown_rescue_clearance_m) / descent_speed
+            - slew_s
+            - 2.0 / f64::from(view.ctx.sim.controller_hz);
+        let settled_speed = self.config.touchdown_zero_vx_mps;
+        let cruise_speed = safe_speed - settled_speed;
+        if time_budget_s <= 0.0 || braking_accel <= 0.0 || cruise_speed <= 0.0 {
+            return None;
+        }
+        let braking_span = distance - 0.25 * footprint;
+        let reference_speed = cruise_speed
+            .min(settled_speed + braking_accel * time_budget_s)
+            .min((settled_speed.powi(2) + 2.0 * braking_accel * braking_span).sqrt());
+        let ax = (0.08 * observation.gravity_mps2 * dx.signum() * (reference_speed - inward_speed))
+            .clamp(-ax_limit, ax_limit);
+        let command = Command {
+            throttle_frac: command_throttle_for_applied_throttle(
+                ax.hypot(ay) / max_accel,
+                min_throttle,
+            ),
+            target_attitude_rad: ax.atan2(ay),
+        };
+        let issued_applied = min_throttle + (1.0 - min_throttle) * command.throttle_frac;
+        let issued_ay = max_accel * issued_applied * command.target_attitude_rad.cos();
+        if command == settled.command || (issued_ay - ay).abs() > 1e-9 {
+            return None;
+        }
+        Some((
+            command,
+            SettledCenteringSample {
+                tick: observation.physics_step,
+                time_budget_s,
+                reference_inward_speed_mps: reference_speed,
+                requested_ax_mps2: ax,
+                requested_ay_mps2: ay,
+            },
+        ))
+    }
+
     fn braking_guard_active(
         &self,
         view: &ControllerView<'_>,
@@ -1717,6 +1829,7 @@ impl TerminalPdgController {
         &self,
         view: &ControllerView<'_>,
         current_state: &TerminalCommandState,
+        probe: Option<&mut CoordinatedBrakingProbe>,
     ) -> Command {
         let max_accel = view.ctx.vehicle.max_thrust_n / view.observation.mass_kg.max(0.5);
         let raw = current_state.throttle_frac.clamp(0.0, 1.0);
@@ -1738,7 +1851,20 @@ impl TerminalPdgController {
         let available_ax = (max_accel * max_accel - ay * ay).max(0.0).sqrt();
         let tilt_ax = ay * current_state.max_tilt_rad.max(0.0).tan();
         let ax_limit = available_ax.min(tilt_ax.max(0.0));
-        let ax = nominal_ax.clamp(-ax_limit, ax_limit);
+        let mut ax = nominal_ax.clamp(-ax_limit, ax_limit);
+        if let Some(probe) = probe {
+            let suppressed = probe.suppress_centerward && ax * view.target_dx_m() > 0.0;
+            if suppressed {
+                ax = 0.0;
+            }
+            probe.sample = Some(CoordinatedBrakingSample {
+                tick: view.observation.physics_step,
+                nominal_ax_mps2: nominal_ax,
+                requested_ax_mps2: ax,
+                requested_ay_mps2: ay,
+                suppressed,
+            });
+        }
         Command {
             throttle_frac: command_throttle_for_applied_throttle(
                 ax.hypot(ay) / max_accel.max(1e-6),
@@ -1753,6 +1879,7 @@ impl TerminalPdgController {
         view: &ControllerView<'_>,
         current_state: &TerminalCommandState,
         routed_direct_transfer: bool,
+        probe: Option<&mut CoordinatedBrakingProbe>,
     ) -> Option<Command> {
         let touchdown_clearance_m = view.touchdown_clearance_m();
         let dx_m = view.target_dx_m();
@@ -1874,7 +2001,7 @@ impl TerminalPdgController {
             && !early_lateral_rescue
             && braking_guard
         {
-            return Some(self.coordinated_braking_command(view, current_state));
+            return Some(self.coordinated_braking_command(view, current_state, probe));
         }
         if vertical_rescue || early_lateral_rescue || braking_guard {
             let inside_pad_safe_vx_mps =
@@ -2174,11 +2301,58 @@ impl Controller for TerminalPdgController {
 }
 
 impl TerminalPdgController {
+    /// Run the same standalone update on the current controller and expose the
+    /// winning coordinated brake. Opt-in suppression changes only its centerward
+    /// horizontal request, leaving the allocated upward request intact.
+    pub fn update_standalone_braking_experiment(
+        &mut self,
+        ctx: &RunContext,
+        observation: &Observation,
+        suppress_centerward: bool,
+    ) -> (ControllerFrame, Option<CoordinatedBrakingSample>) {
+        let mut probe = CoordinatedBrakingProbe {
+            suppress_centerward,
+            ..Default::default()
+        };
+        let frame = self.update_frame_with_probe(ctx, observation, false, Some(&mut probe));
+        (frame, probe.sample)
+    }
+
+    /// Opt-in standalone centering experiment on the running controller.
+    pub fn update_standalone_centering_experiment(
+        &mut self,
+        ctx: &RunContext,
+        observation: &Observation,
+        suppress_centerward: bool,
+    ) -> (
+        ControllerFrame,
+        Option<CoordinatedBrakingSample>,
+        Option<SettledCenteringSample>,
+    ) {
+        let mut probe = CoordinatedBrakingProbe {
+            suppress_centerward,
+            center_during_settle: !suppress_centerward,
+            ..Default::default()
+        };
+        let frame = self.update_frame_with_probe(ctx, observation, false, Some(&mut probe));
+        (frame, probe.sample, probe.centering_sample)
+    }
+
     pub(crate) fn update_frame(
         &mut self,
         ctx: &RunContext,
         observation: &Observation,
         routed_direct_transfer: bool,
+    ) -> ControllerFrame {
+        self.update_frame_with_probe(ctx, observation, routed_direct_transfer, None)
+    }
+
+    fn update_frame_with_probe(
+        &mut self,
+        ctx: &RunContext,
+        observation: &Observation,
+        routed_direct_transfer: bool,
+        mut probe: Option<&mut CoordinatedBrakingProbe>,
     ) -> ControllerFrame {
         let view = ControllerView::new(ctx, observation);
         let planning_height_m = view.height_above_target_m().max(0.0);
@@ -2190,8 +2364,12 @@ impl TerminalPdgController {
             GuidanceMode::LatestSafe => "terminal pdg latest safe brake",
         };
 
-        let touchdown_command =
-            self.touchdown_cut_command(&view, &command_state, routed_direct_transfer);
+        let touchdown_command = self.touchdown_cut_command(
+            &view,
+            &command_state,
+            routed_direct_transfer,
+            probe.as_deref_mut(),
+        );
         let settled_descent = if touchdown_command.is_none() {
             self.settled_descent_command(&view, &command_state, routed_direct_transfer)
         } else {
@@ -2205,7 +2383,14 @@ impl TerminalPdgController {
                     command_state.desired_vertical_speed_mps,
                     command_state.target_attitude_rad,
                 )
-            } else if let Some(settled_descent) = settled_descent {
+            } else if let Some(mut settled_descent) = settled_descent {
+                if let Some(probe) = probe.filter(|probe| probe.center_during_settle)
+                    && let Some((command, sample)) =
+                        self.center_during_settled_descent(&view, &command_state, settled_descent)
+                {
+                    settled_descent.command = command;
+                    probe.centering_sample = Some(sample);
+                }
                 (
                     settled_descent.command,
                     "terminal pdg settled descent",

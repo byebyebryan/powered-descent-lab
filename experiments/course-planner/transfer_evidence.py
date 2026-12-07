@@ -341,11 +341,25 @@ def _assert_unchanged(input_hashes, identity, native):
 
 
 def fly(native, scenario, decide, *, intact=False, captured=False, input_files=()):
-    """Run one native transfer and retain every observation/action transition."""
+    """Run the original multiplier protocol with its native ledger contract."""
+    if not isinstance(intact, bool):
+        raise ValueError("intact must be a bool")
+    return _fly_episode(
+        native, scenario, decide, captured=captured, input_files=input_files,
+        construct=lambda scenario_json, files: native.TransferExperiment(
+            scenario_json, intact, captured, files),
+        validate_action=_legal_multiplier, check_decisions=_check_native_decisions,
+        advance=lambda episode, action: episode.advance(action),
+    )
+
+
+def _fly_episode(native, scenario, decide, *, captured, input_files, construct,
+                 validate_action, check_decisions, advance):
+    """Run one high-level transfer protocol under the common evidence contract."""
     if not callable(decide):
         raise ValueError("decide must be callable")
-    if not isinstance(intact, bool) or not isinstance(captured, bool):
-        raise ValueError("intact and captured must be bools")
+    if not isinstance(captured, bool):
+        raise ValueError("captured must be a bool")
     if not isinstance(scenario, dict):
         raise ValueError("scenario must be an object")
     declared_inputs = tuple(input_files)
@@ -360,7 +374,7 @@ def fly(native, scenario, decide, *, intact=False, captured=False, input_files=(
     constructor = getattr(native, "TransferExperiment", None)
     if not callable(constructor):
         raise ValueError("native module does not expose TransferExperiment")
-    experiment = constructor(scenario_json, intact, captured, list(hashes_before))
+    experiment = construct(scenario_json, list(hashes_before))
     status = _validate_status(_decode_json(experiment.status_json(), "initial transfer status"),
                               "initial transfer status")
     transitions = []
@@ -370,9 +384,9 @@ def fly(native, scenario, decide, *, intact=False, captured=False, input_files=(
         if len(transitions) >= max_transitions:
             raise ValueError("transfer exceeded the scenario physics deadline")
         input_status = deepcopy(status)
-        multiplier = _legal_multiplier(decide(deepcopy(input_status)))
+        action = validate_action(decide(deepcopy(input_status)))
         next_status = _validate_status(
-            _decode_json(experiment.advance(multiplier), "next transfer status"),
+            _decode_json(advance(experiment, action), "next transfer status"),
             "next transfer status",
         )
         if next_status["tick"] <= status["tick"]:
@@ -380,7 +394,7 @@ def fly(native, scenario, decide, *, intact=False, captured=False, input_files=(
         if next_status["tick"] > max_ticks:
             raise ValueError("native transfer advanced beyond the scenario physics deadline")
         transitions.append(
-            {"status": input_status, "action": multiplier, "next_status": deepcopy(next_status)}
+            {"status": input_status, "action": action, "next_status": deepcopy(next_status)}
         )
         status = next_status
 
@@ -394,7 +408,7 @@ def fly(native, scenario, decide, *, intact=False, captured=False, input_files=(
             raise ValueError("captured transfer did not return evaluator evidence")
     elif evaluation is not None:
         raise ValueError("uncaptured transfer unexpectedly returned evaluator evidence")
-    _check_native_decisions(outcome, transitions)
+    check_decisions(outcome, transitions)
     _json_bytes(outcome)
     _json_bytes(transitions)
     if hashes_before:
@@ -453,6 +467,13 @@ def _add_archive_member(archive, name, data):
 
 
 def seal(native, scenario, decide, dest, *, intact=False, input_files=()):
+    def run(captured, inputs):
+        return fly(native, scenario, decide, intact=intact, captured=captured, input_files=inputs)
+
+    return _seal_episode(native, scenario, dest, input_files, run, "flat-transfer-proof-v1")
+
+
+def _seal_episode(native, scenario, dest, input_files, run, schema):
     """Capture and independently reconstruct one flight into a create-only archive."""
     destination = Path(dest).expanduser()
     if not destination.is_absolute() or not str(destination).endswith(".tar.gz"):
@@ -468,14 +489,10 @@ def seal(native, scenario, decide, dest, *, intact=False, input_files=()):
     if expected_inputs.get(str(scenario_input)) != _sha256_file(scenario_input):
         raise ValueError("scenario input changed before transfer capture")
 
-    reference_outcome, reference_transitions, no_evaluation = fly(
-        native, scenario, decide, intact=intact, captured=False, input_files=inputs
-    )
+    reference_outcome, reference_transitions, no_evaluation = run(False, inputs)
     if no_evaluation is not None:
         raise ValueError("independent transfer reconstruction returned unexpected evaluation evidence")
-    outcome, transitions, evaluation = fly(
-        native, scenario, decide, intact=intact, captured=True, input_files=inputs
-    )
+    outcome, transitions, evaluation = run(True, inputs)
     if _json_bytes(reference_outcome) != _json_bytes(outcome):
         raise ValueError("captured and independently initialized transfer summaries differ")
     if _json_bytes(reference_transitions) != _json_bytes(transitions):
@@ -522,7 +539,7 @@ def seal(native, scenario, decide, dest, *, intact=False, input_files=()):
         "reconstruction.json": _sha256_bytes(reconstruction_bytes),
     }
     proof = {
-        "schema": "flat-transfer-proof-v1",
+        "schema": schema,
         "verified_target_landing": outcome["landed"],
         "integrity_passed": True,
         "physical_replay": True,

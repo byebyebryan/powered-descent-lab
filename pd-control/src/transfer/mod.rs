@@ -110,6 +110,7 @@ pub struct TransferPdgController {
     waypoint_joint_snapshot: Option<(u32, WaypointJointSearchPrediction)>,
     arrival_model_steps: std::sync::atomic::AtomicU64,
     experimental_apex_multiplier: f64,
+    experimental_apex_target_over_target_m: Option<f64>,
     boost_projection_steps: std::sync::atomic::AtomicU64,
     boost_projection_instrumentation_enabled: bool,
     arrival_actuation_profile: crate::arrival_actuation::ArrivalActuationProfile,
@@ -161,6 +162,25 @@ impl TransferPdgController {
         }
 
         self.experimental_apex_multiplier = multiplier;
+        self.experimental_apex_target_over_target_m = None;
+        self.boost_projection_instrumentation_enabled = true;
+        Ok(())
+    }
+
+    /// Set the complete experimental boost apex reference in metres above the
+    /// target pad. Callers that expose a higher-pad coordinate must convert it
+    /// using the route endpoints before calling this method.
+    pub fn set_experimental_apex_target_over_target_m(
+        &mut self,
+        target_over_target_m: f64,
+    ) -> Result<(), String> {
+        if !target_over_target_m.is_finite() || target_over_target_m < 0.0 {
+            return Err(
+                "experimental absolute apex target must be finite and non-negative".to_owned(),
+            );
+        }
+
+        self.experimental_apex_target_over_target_m = Some(target_over_target_m);
         self.boost_projection_instrumentation_enabled = true;
         Ok(())
     }
@@ -177,10 +197,21 @@ impl TransferPdgController {
         ctx: &RunContext,
         observation: &Observation,
     ) -> bool {
+        self.experimental_direct_phase(ctx, observation) == "terminal"
+    }
+
+    /// Read the direct-transfer phase selected for this observation without
+    /// committing gate state or updating the controller's phase.
+    pub fn experimental_direct_phase(
+        &self,
+        ctx: &RunContext,
+        observation: &Observation,
+    ) -> &'static str {
         let diagnostics = self.transfer_diagnostics(observation);
         let gate = self.transfer_gate_readiness(ctx, observation, diagnostics);
         let corridor = self.transfer_corridor_state(ctx, observation, diagnostics);
-        self.choose_phase(ctx, observation, diagnostics, gate, corridor) == TransferPhase::Terminal
+        self.choose_phase(ctx, observation, diagnostics, gate, corridor)
+            .as_str()
     }
 
     pub fn try_new(config: TransferPdgControllerConfig) -> Result<Self, String> {
@@ -222,6 +253,7 @@ impl TransferPdgController {
             waypoint_joint_snapshot: None,
             arrival_model_steps: std::sync::atomic::AtomicU64::new(0),
             experimental_apex_multiplier: 1.0,
+            experimental_apex_target_over_target_m: None,
             boost_projection_steps: std::sync::atomic::AtomicU64::new(0),
             boost_projection_instrumentation_enabled: false,
             arrival_actuation_profile: crate::arrival_actuation::ArrivalActuationProfile::LegacyV1,
@@ -2418,6 +2450,10 @@ impl TransferPdgController {
     }
 
     fn boost_apex_target_over_target_m(&self, route_dx_m: f64, route_dy_m: f64) -> f64 {
+        if let Some(target_over_target_m) = self.experimental_apex_target_over_target_m {
+            return target_over_target_m;
+        }
+
         let base = (self.config.boost_apex_height_per_dx
             * self.experimental_apex_multiplier
             * route_dx_m.abs())
@@ -3516,6 +3552,7 @@ impl Controller for TransferPdgController {
     fn reset(&mut self, ctx: &RunContext) {
         self.phase = TransferPhase::Takeoff;
         self.boost_anchor = None;
+        self.experimental_apex_target_over_target_m = None;
         self.boost_projection_steps
             .store(0, std::sync::atomic::Ordering::Relaxed);
         self.transfer_gate_ready_ticks = 0;
