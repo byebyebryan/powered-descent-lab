@@ -1,0 +1,974 @@
+{
+  "method": "Two retained flat-route panels. Native phase from transfer.phase, exact first embedded terminal update. Grid at multiples of 60 physics ticks (0.5 s from launch). Observed marginal ranges from actual eligible frozen student requests exclude joint-distribution and action-authority claims. No flight or policy re-execution.",
+  "wide_request_count": 2323,
+  "feature_bounds": {
+    "offset_m": [
+      0.002374000894121764,
+      233.4540372892439
+    ],
+    "targetward_vx_mps": [
+      -17.368,
+      30.08266777173172
+    ],
+    "vy_mps": [
+      -19.999992611041193,
+      -2.368372281992053
+    ],
+    "foot_clearance_m": [
+      60.04420918390172,
+      418.00531249999995
+    ]
+  },
+  "panels": {
+    "mixed_pad": {
+      "routes": 16,
+      "recorded_coast": 11,
+      "distance_range_m": [
+        422.156,
+        618.182
+      ],
+      "preterminal_any_desc_above_60": 7,
+      "preterminal_desc_phases": [
+        "coast"
+      ],
+      "entry_above_60_descending": 9,
+      "entry_above_60": 16,
+      "preterminal_any_grid_inside_box": 0,
+      "entry_inside_box": 0,
+      "post_takeover_any_grid_inside_box": 16,
+      "entry_ranges": {
+        "offset_m": [
+          65.90606661374535,
+          359.66490950372105
+        ],
+        "targetward_vx_mps": [
+          24.26786339684441,
+          45.290328478539
+        ],
+        "vy_mps": [
+          -9.802986885866178,
+          14.713042772940138
+        ],
+        "foot_clearance_m": [
+          84.53789419558588,
+          177.7816703177663
+        ]
+      }
+    },
+    "flat_transfer": {
+      "routes": 24,
+      "recorded_coast": 24,
+      "distance_range_m": [
+        575.0,
+        1470.0
+      ],
+      "preterminal_any_desc_above_60": 10,
+      "preterminal_desc_phases": [
+        "coast"
+      ],
+      "entry_above_60_descending": 16,
+      "entry_above_60": 24,
+      "preterminal_any_grid_inside_box": 0,
+      "entry_inside_box": 0,
+      "post_takeover_any_grid_inside_box": 24,
+      "entry_ranges": {
+        "offset_m": [
+          282.5755165920179,
+          740.3746365149732
+        ],
+        "targetward_vx_mps": [
+          42.60252795329421,
+          67.50156152187546
+        ],
+        "vy_mps": [
+          -4.176063330678762,
+          2.5888402384434723
+        ],
+        "foot_clearance_m": [
+          155.2520603781104,
+          506.8936871160232
+        ]
+      }
+    }
+  },
+  "routes": {
+    "mixed_pad": [
+      {
+        "case": "handoff-pad-nominal-000",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-nominal-000/native/capture.json",
+        "archive_sha256": "5012fb2bab077fa88e67363a697e4806f27671fb19ddfdaf925b017be6da1558",
+        "distance_m": 422.156,
+        "entry_time_s": 8.583333333333334,
+        "entry": {
+          "offset_m": 258.80908446522903,
+          "targetward_vx_mps": 38.494236543292715,
+          "vy_mps": 9.061862047951543,
+          "foot_clearance_m": 84.53789419558588
+        },
+        "terminal_tick": 1030,
+        "entry_inside_box": false,
+        "entry_above_60_descending": false,
+        "recorded_coast": false,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 25
+      },
+      {
+        "case": "handoff-pad-nominal-001",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-nominal-001/native/capture.json",
+        "archive_sha256": "85d623b9d20b338f60e33b56c94153d2d68a387d21a059b52c7c5a4a924f95c8",
+        "distance_m": 461.00199999999995,
+        "entry_time_s": 9.55,
+        "entry": {
+          "offset_m": 233.66425679151715,
+          "targetward_vx_mps": 36.41183407409066,
+          "vy_mps": -3.5770663949743735,
+          "foot_clearance_m": 132.04971364931515
+        },
+        "terminal_tick": 1146,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 1,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 29
+      },
+      {
+        "case": "handoff-pad-nominal-002",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-nominal-002/native/capture.json",
+        "archive_sha256": "351a6668425e5e3b288adf2abf3561c58b90df5d758ed3de51fa784dd42591d0",
+        "distance_m": 480.62600000000003,
+        "entry_time_s": 9.566666666666666,
+        "entry": {
+          "offset_m": 247.72553759351757,
+          "targetward_vx_mps": 38.22345801060231,
+          "vy_mps": -1.9508779701598458,
+          "foot_clearance_m": 129.5742413634047
+        },
+        "terminal_tick": 1148,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 1,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 31
+      },
+      {
+        "case": "handoff-pad-nominal-003",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-nominal-003/native/capture.json",
+        "archive_sha256": "cad20f6aded0672abee75dc3667ff718f3dd8a8cfc31d41d95afeb8ef34272c9",
+        "distance_m": 511.2289999999999,
+        "entry_time_s": 10.0,
+        "entry": {
+          "offset_m": 252.31493412113522,
+          "targetward_vx_mps": 38.831901091483765,
+          "vy_mps": -4.608868896822221,
+          "foot_clearance_m": 145.8651117931288
+        },
+        "terminal_tick": 1200,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 30
+      },
+      {
+        "case": "handoff-pad-nominal-004",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-nominal-004/native/capture.json",
+        "archive_sha256": "224deee3c475700f52f6eb8e58f0764ae0eb74a2f752a36d176006e0b59d72a3",
+        "distance_m": 493.414,
+        "entry_time_s": 8.883333333333333,
+        "entry": {
+          "offset_m": 302.08613457354886,
+          "targetward_vx_mps": 42.576550595965045,
+          "vy_mps": 10.900124082194374,
+          "foot_clearance_m": 96.5349577926074
+        },
+        "terminal_tick": 1066,
+        "entry_inside_box": false,
+        "entry_above_60_descending": false,
+        "recorded_coast": false,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 30
+      },
+      {
+        "case": "handoff-pad-nominal-005",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-nominal-005/native/capture.json",
+        "archive_sha256": "d8a7f52dfb42e63839b304981a27aeaa00fa490f7fec1a304f66e4df60cb1640",
+        "distance_m": 484.722,
+        "entry_time_s": 8.95,
+        "entry": {
+          "offset_m": 294.17254015275563,
+          "targetward_vx_mps": 42.320167636338205,
+          "vy_mps": 10.184501139175001,
+          "foot_clearance_m": 93.99110653470271
+        },
+        "terminal_tick": 1074,
+        "entry_inside_box": false,
+        "entry_above_60_descending": false,
+        "recorded_coast": false,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 28
+      },
+      {
+        "case": "handoff-pad-nominal-006",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-nominal-006/native/capture.json",
+        "archive_sha256": "c4c44399f52416db76ff6b24497cf4ea626677a13af5bb24a4551242b302a94c",
+        "distance_m": 491.21099999999996,
+        "entry_time_s": 8.6,
+        "entry": {
+          "offset_m": 307.22339745048254,
+          "targetward_vx_mps": 41.82798814644624,
+          "vy_mps": 12.275722429866947,
+          "foot_clearance_m": 99.28905539419245
+        },
+        "terminal_tick": 1032,
+        "entry_inside_box": false,
+        "entry_above_60_descending": false,
+        "recorded_coast": false,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 32
+      },
+      {
+        "case": "handoff-pad-nominal-007",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-nominal-007/native/capture.json",
+        "archive_sha256": "64a15532916de887eb8abdd2dc6b440332efd1794798bb7daf83c59b25ac48bf",
+        "distance_m": 427.36400000000003,
+        "entry_time_s": 9.216666666666667,
+        "entry": {
+          "offset_m": 219.92656863752617,
+          "targetward_vx_mps": 34.191668312022195,
+          "vy_mps": -3.5387382147140585,
+          "foot_clearance_m": 127.33546339733117
+        },
+        "terminal_tick": 1106,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 1,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 29
+      },
+      {
+        "case": "handoff-pad-shifted-000",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-shifted-000/native/capture.json",
+        "archive_sha256": "1ad81333b2cef9408b4786e5f22c94c99ed9b0dfa5a6fd9406b6a7c3815b0fde",
+        "distance_m": 618.182,
+        "entry_time_s": 10.866666666666667,
+        "entry": {
+          "offset_m": 292.4586102643335,
+          "targetward_vx_mps": 43.602253787466324,
+          "vy_mps": -6.3373448117196345,
+          "foot_clearance_m": 175.351007829642
+        },
+        "terminal_tick": 1304,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 1,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 35
+      },
+      {
+        "case": "handoff-pad-shifted-001",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-shifted-001/native/capture.json",
+        "archive_sha256": "f4b95514973c608b8d90cc9b0a5c719335b00165f53f1079dbab9de1d77f3074",
+        "distance_m": 608.702,
+        "entry_time_s": 16.716666666666665,
+        "entry": {
+          "offset_m": 65.90606661374535,
+          "targetward_vx_mps": 24.26786339684441,
+          "vy_mps": -0.0346942536431859,
+          "foot_clearance_m": 115.28322543162002
+        },
+        "terminal_tick": 2006,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": false,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 31
+      },
+      {
+        "case": "handoff-pad-shifted-002",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-shifted-002/native/capture.json",
+        "archive_sha256": "079d86722bc3ce72fe98a5601f9f8875fd33b85e969dc2e5b5722591e2580849",
+        "distance_m": 572.504,
+        "entry_time_s": 9.75,
+        "entry": {
+          "offset_m": 310.44459044141945,
+          "targetward_vx_mps": 43.950808720509166,
+          "vy_mps": 3.328001695654367,
+          "foot_clearance_m": 141.51145692123742
+        },
+        "terminal_tick": 1170,
+        "entry_inside_box": false,
+        "entry_above_60_descending": false,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 38
+      },
+      {
+        "case": "handoff-pad-shifted-003",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-shifted-003/native/capture.json",
+        "archive_sha256": "30b4e4071e3773c9d2dab76feb2616070197a666e5edc12e554b8eb371b6b0bc",
+        "distance_m": 573.94,
+        "entry_time_s": 10.9,
+        "entry": {
+          "offset_m": 261.51420618363176,
+          "targetward_vx_mps": 40.106123836301144,
+          "vy_mps": -9.802986885866178,
+          "foot_clearance_m": 177.7816703177663
+        },
+        "terminal_tick": 1308,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 2,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 35
+      },
+      {
+        "case": "handoff-pad-shifted-004",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-shifted-004/native/capture.json",
+        "archive_sha256": "0917aa080b1ec96f17b6215975846aac34f78c4f9065d2413a1a5ca9e78edfa6",
+        "distance_m": 585.922,
+        "entry_time_s": 9.883333333333333,
+        "entry": {
+          "offset_m": 314.0269428565847,
+          "targetward_vx_mps": 44.392289128666896,
+          "vy_mps": 2.652467677276553,
+          "foot_clearance_m": 146.3365044690431
+        },
+        "terminal_tick": 1186,
+        "entry_inside_box": false,
+        "entry_above_60_descending": false,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 40
+      },
+      {
+        "case": "handoff-pad-shifted-005",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-shifted-005/native/capture.json",
+        "archive_sha256": "0289cc2a2597adfd83a0ec79ce8268db44937c24ad4b8fb0dc9da21a1bc1beda",
+        "distance_m": 570.614,
+        "entry_time_s": 8.766666666666667,
+        "entry": {
+          "offset_m": 359.66490950372105,
+          "targetward_vx_mps": 45.290328478539,
+          "vy_mps": 14.713042772940138,
+          "foot_clearance_m": 118.73816981981983
+        },
+        "terminal_tick": 1052,
+        "entry_inside_box": false,
+        "entry_above_60_descending": false,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 39
+      },
+      {
+        "case": "handoff-pad-shifted-006",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-shifted-006/native/capture.json",
+        "archive_sha256": "6e0d13bc60c7a8ec6cd9ace9f9f4c046b9f08ad391d9761b014f6e15d8d81070",
+        "distance_m": 604.8040000000001,
+        "entry_time_s": 10.683333333333334,
+        "entry": {
+          "offset_m": 290.73367447124645,
+          "targetward_vx_mps": 43.412606246981504,
+          "vy_mps": -5.18187011314824,
+          "foot_clearance_m": 167.917643712546
+        },
+        "terminal_tick": 1282,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 1,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 34
+      },
+      {
+        "case": "handoff-pad-shifted-007",
+        "source": "live-terminal-handoff.qFhoIkRj/fresh-final/results/handoff-pad-shifted-007/native/capture.json",
+        "archive_sha256": "ee35fe20d97d845242cadee642544b7582382299dc79d4a860842d8d810f24a8",
+        "distance_m": 578.009,
+        "entry_time_s": 10.65,
+        "entry": {
+          "offset_m": 273.29757820033996,
+          "targetward_vx_mps": 41.39975290009821,
+          "vy_mps": -6.8326038044025745,
+          "foot_clearance_m": 168.70790904762504
+        },
+        "terminal_tick": 1278,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 2,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 34
+      }
+    ],
+    "flat_transfer": [
+      {
+        "case": "heldout-fixed-1.0-575",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/heldout-fixed-1.0-575.tar.gz",
+        "archive_sha256": "31cf844fa7e9cb20b183ee0bdfb3f8747c45f78ef748252a58c5c295336c96b3",
+        "distance_m": 575.0,
+        "entry_time_s": 10.366666666666667,
+        "entry": {
+          "offset_m": 282.5755165920179,
+          "targetward_vx_mps": 42.60252795329421,
+          "vy_mps": -3.7822900076407264,
+          "foot_clearance_m": 155.2520603781104
+        },
+        "terminal_tick": 1244,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 1,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 33
+      },
+      {
+        "case": "heldout-fixed-1.0-607",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/heldout-fixed-1.0-607.tar.gz",
+        "archive_sha256": "5f83c770739eb0eeebd7146c84e675e9c1be92b813839584ceedcd02617c2416",
+        "distance_m": 607.0,
+        "entry_time_s": 10.583333333333334,
+        "entry": {
+          "offset_m": 295.8636548503604,
+          "targetward_vx_mps": 44.271264101992536,
+          "vy_mps": -3.8659588867898425,
+          "foot_clearance_m": 161.6342437928318
+        },
+        "terminal_tick": 1270,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 1,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 34
+      },
+      {
+        "case": "heldout-fixed-1.0-641",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/heldout-fixed-1.0-641.tar.gz",
+        "archive_sha256": "359e1703a485bc8b98bdd8af4d74b50630d3fc033afd1daa5f4cac35017f6f35",
+        "distance_m": 641.0,
+        "entry_time_s": 10.533333333333333,
+        "entry": {
+          "offset_m": 322.75358870599536,
+          "targetward_vx_mps": 45.97511240577241,
+          "vy_mps": -1.2840155498241985,
+          "foot_clearance_m": 169.22848207045143
+        },
+        "terminal_tick": 1264,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 1,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 38
+      },
+      {
+        "case": "heldout-fixed-1.0-677",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/heldout-fixed-1.0-677.tar.gz",
+        "archive_sha256": "de738f87dcdebdcd7f47bcbcff1ea3280e6c2d81511f235977bf5d38353958a2",
+        "distance_m": 677.0,
+        "entry_time_s": 10.366666666666667,
+        "entry": {
+          "offset_m": 357.08556425968277,
+          "targetward_vx_mps": 47.79834102265188,
+          "vy_mps": 2.5888402384434723,
+          "foot_clearance_m": 176.28620070752078
+        },
+        "terminal_tick": 1244,
+        "entry_inside_box": false,
+        "entry_above_60_descending": false,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 44
+      },
+      {
+        "case": "heldout-fixed-1.0-950",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/heldout-fixed-1.0-950.tar.gz",
+        "archive_sha256": "d23c7c8344278d2acc4111fffcc5de6797bd6607bfde8824fb388f9d01eac29d",
+        "distance_m": 950.0,
+        "entry_time_s": 12.716666666666667,
+        "entry": {
+          "offset_m": 496.23585132540853,
+          "targetward_vx_mps": 55.51156197164427,
+          "vy_mps": 2.1482318263154414,
+          "foot_clearance_m": 288.4016375895244
+        },
+        "terminal_tick": 1526,
+        "entry_inside_box": false,
+        "entry_above_60_descending": false,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 48
+      },
+      {
+        "case": "heldout-fixed-1.0-981",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/heldout-fixed-1.0-981.tar.gz",
+        "archive_sha256": "720a9812dca099172b93429821171beda83273057a1e7b7be0776744c98dfd3c",
+        "distance_m": 981.0,
+        "entry_time_s": 13.2,
+        "entry": {
+          "offset_m": 505.96580495571317,
+          "targetward_vx_mps": 56.007576199095176,
+          "vy_mps": 0.9751286629105396,
+          "foot_clearance_m": 306.7936804750847
+        },
+        "terminal_tick": 1584,
+        "entry_inside_box": false,
+        "entry_above_60_descending": false,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 48
+      },
+      {
+        "case": "heldout-fixed-1.0-1013",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/heldout-fixed-1.0-1013.tar.gz",
+        "archive_sha256": "7fd5e611134b902ca2a0bb3e419523b326c1671ca96ab5822a1ddf84953ab333",
+        "distance_m": 1013.0,
+        "entry_time_s": 13.633333333333333,
+        "entry": {
+          "offset_m": 516.9974206474297,
+          "targetward_vx_mps": 56.61082307677994,
+          "vy_mps": 0.011615044187705398,
+          "foot_clearance_m": 323.47108235246344
+        },
+        "terminal_tick": 1636,
+        "entry_inside_box": false,
+        "entry_above_60_descending": false,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 49
+      },
+      {
+        "case": "heldout-fixed-1.0-1047",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/heldout-fixed-1.0-1047.tar.gz",
+        "archive_sha256": "a0aa5fae4a07dc7a1e6c3b542dc0c922cb45d4214ffdb0e8d33856a9bf1a6e3a",
+        "distance_m": 1047.0,
+        "entry_time_s": 14.083333333333334,
+        "entry": {
+          "offset_m": 529.4015925015576,
+          "targetward_vx_mps": 57.259922499269535,
+          "vy_mps": -0.9783748234388906,
+          "foot_clearance_m": 340.5886718758383
+        },
+        "terminal_tick": 1690,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 1,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 48
+      },
+      {
+        "case": "heldout-fixed-1.0-1350",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/heldout-fixed-1.0-1350.tar.gz",
+        "archive_sha256": "33bb4746e0c8e07482918c9b535905de25d4531b22f33b51a0c50f2c7279c7df",
+        "distance_m": 1350.0,
+        "entry_time_s": 17.316666666666666,
+        "entry": {
+          "offset_m": 660.0705329381279,
+          "targetward_vx_mps": 63.80215684220801,
+          "vy_mps": -4.176063330678762,
+          "foot_clearance_m": 476.58133048328165
+        },
+        "terminal_tick": 2078,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 1,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 47
+      },
+      {
+        "case": "heldout-fixed-1.0-1390",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/heldout-fixed-1.0-1390.tar.gz",
+        "archive_sha256": "c6016c106574409f3ac93e473542eec4591045740df96d8c8ea6b407b7b2f16b",
+        "distance_m": 1390.0,
+        "entry_time_s": 17.616666666666667,
+        "entry": {
+          "offset_m": 684.8182744224077,
+          "targetward_vx_mps": 64.95398575173138,
+          "vy_mps": -3.1948925345600445,
+          "foot_clearance_m": 489.03274922523246
+        },
+        "terminal_tick": 2114,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 1,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 48
+      },
+      {
+        "case": "heldout-fixed-1.0-1430",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/heldout-fixed-1.0-1430.tar.gz",
+        "archive_sha256": "edb87c77aa9fb9de74e75e3ff9640687825584bd5ec3503ac526db62a8dd9f44",
+        "distance_m": 1430.0,
+        "entry_time_s": 17.916666666666668,
+        "entry": {
+          "offset_m": 709.1883613555511,
+          "targetward_vx_mps": 66.05083811126258,
+          "vy_mps": -2.3427065441325614,
+          "foot_clearance_m": 501.1333627641813
+        },
+        "terminal_tick": 2150,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 47
+      },
+      {
+        "case": "heldout-fixed-1.0-1470",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/heldout-fixed-1.0-1470.tar.gz",
+        "archive_sha256": "b4879d5951446e95ad0a6dc8aafdc3e4df5c2294a7af82c00cacff5288818683",
+        "distance_m": 1470.0,
+        "entry_time_s": 18.016666666666666,
+        "entry": {
+          "offset_m": 740.3746365149732,
+          "targetward_vx_mps": 67.50156152187546,
+          "vy_mps": -0.5553330194010658,
+          "foot_clearance_m": 506.8936871160232
+        },
+        "terminal_tick": 2162,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 1,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 47
+      },
+      {
+        "case": "confirmation-fixed-1.0-583",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/confirmation-fixed-1.0-583.tar.gz",
+        "archive_sha256": "207bdee29a7ddac30a102c3a223c64738caaf83c536d95e30b8ac6fb854fbaae",
+        "distance_m": 583.0,
+        "entry_time_s": 10.416666666666666,
+        "entry": {
+          "offset_m": 286.2306084705003,
+          "targetward_vx_mps": 42.98796836741728,
+          "vy_mps": -3.7582299288065864,
+          "foot_clearance_m": 156.97651852959788
+        },
+        "terminal_tick": 1250,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 34
+      },
+      {
+        "case": "confirmation-fixed-1.0-603",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/confirmation-fixed-1.0-603.tar.gz",
+        "archive_sha256": "854b46b6953fd2e864e34a5fbab912f42d371df6c394c9731292b7561508988e",
+        "distance_m": 603.0,
+        "entry_time_s": 10.55,
+        "entry": {
+          "offset_m": 294.45515111353785,
+          "targetward_vx_mps": 44.072280968911336,
+          "vy_mps": -3.7675411461844353,
+          "foot_clearance_m": 160.93606010942491
+        },
+        "terminal_tick": 1266,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 1,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 34
+      },
+      {
+        "case": "confirmation-fixed-1.0-653",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/confirmation-fixed-1.0-653.tar.gz",
+        "archive_sha256": "a21c3972057724d6fb7d36f055b3d4a507552f4b1ae0eb6e09290a0c156989d8",
+        "distance_m": 653.0,
+        "entry_time_s": 10.5,
+        "entry": {
+          "offset_m": 333.0715465911189,
+          "targetward_vx_mps": 46.57245448942904,
+          "vy_mps": -0.27078918135999747,
+          "foot_clearance_m": 171.57602584064702
+        },
+        "terminal_tick": 1260,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 40
+      },
+      {
+        "case": "confirmation-fixed-1.0-669",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/confirmation-fixed-1.0-669.tar.gz",
+        "archive_sha256": "0ed5b4acea5ffab7747b41b8be98461db4ba9ae06b47062ec23b3ddb7b5b3abb",
+        "distance_m": 669.0,
+        "entry_time_s": 10.4,
+        "entry": {
+          "offset_m": 349.55215862849013,
+          "targetward_vx_mps": 47.399947803396515,
+          "vy_mps": 1.8041469341094092,
+          "foot_clearance_m": 174.92708728645658
+        },
+        "terminal_tick": 1248,
+        "entry_inside_box": false,
+        "entry_above_60_descending": false,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 43
+      },
+      {
+        "case": "confirmation-fixed-1.0-957",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/confirmation-fixed-1.0-957.tar.gz",
+        "archive_sha256": "e91f098698cc40bb72961acacbe6b00c862f5724777d193d71ee2dbc40ffc887",
+        "distance_m": 957.0,
+        "entry_time_s": 12.75,
+        "entry": {
+          "offset_m": 501.40476100341675,
+          "targetward_vx_mps": 55.73705282900343,
+          "vy_mps": 2.524307501525661,
+          "foot_clearance_m": 291.82566281496116
+        },
+        "terminal_tick": 1530,
+        "entry_inside_box": false,
+        "entry_above_60_descending": false,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 48
+      },
+      {
+        "case": "confirmation-fixed-1.0-989",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/confirmation-fixed-1.0-989.tar.gz",
+        "archive_sha256": "285b8b81412d0f54fb00049be72a848133a0d56a68fbca146d647a53db06eb00",
+        "distance_m": 989.0,
+        "entry_time_s": 13.316666666666666,
+        "entry": {
+          "offset_m": 507.5266292722732,
+          "targetward_vx_mps": 56.170289750901176,
+          "vy_mps": 0.4240600612877765,
+          "foot_clearance_m": 310.24149051402605
+        },
+        "terminal_tick": 1598,
+        "entry_inside_box": false,
+        "entry_above_60_descending": false,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 48
+      },
+      {
+        "case": "confirmation-fixed-1.0-1007",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/confirmation-fixed-1.0-1007.tar.gz",
+        "archive_sha256": "e1edaaca8ac12a67e121a4f426ba7548871c020c1183f0fbf15be09c5b2e259b",
+        "distance_m": 1007.0,
+        "entry_time_s": 13.533333333333333,
+        "entry": {
+          "offset_m": 515.4846176432438,
+          "targetward_vx_mps": 56.53913583496297,
+          "vy_mps": 0.21477746819900956,
+          "foot_clearance_m": 319.4175698454453
+        },
+        "terminal_tick": 1624,
+        "entry_inside_box": false,
+        "entry_above_60_descending": false,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 48
+      },
+      {
+        "case": "confirmation-fixed-1.0-1039",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/confirmation-fixed-1.0-1039.tar.gz",
+        "archive_sha256": "71b3c4029af9e94f8ed9d3c39bd2e5826810fdaa69f28e0c65b55a17b23e5cc5",
+        "distance_m": 1039.0,
+        "entry_time_s": 13.95,
+        "entry": {
+          "offset_m": 527.5676188628883,
+          "targetward_vx_mps": 57.17003074029476,
+          "vy_mps": -0.5029353499813115,
+          "foot_clearance_m": 336.05477494007056
+        },
+        "terminal_tick": 1674,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 48
+      },
+      {
+        "case": "confirmation-fixed-1.0-1335",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/confirmation-fixed-1.0-1335.tar.gz",
+        "archive_sha256": "bfa781db9309748a4cf759816cd5b3ad4c2128b534e11aec5c2207af1bbc26ae",
+        "distance_m": 1335.0,
+        "entry_time_s": 17.15,
+        "entry": {
+          "offset_m": 653.3120187567114,
+          "targetward_vx_mps": 63.43705755826504,
+          "vy_mps": -4.0887564016443,
+          "foot_clearance_m": 471.54290538989306
+        },
+        "terminal_tick": 2058,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 1,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 47
+      },
+      {
+        "case": "confirmation-fixed-1.0-1375",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/confirmation-fixed-1.0-1375.tar.gz",
+        "archive_sha256": "556cb38f89c4481272aa48a24bb46144cd19f9de61c1b13a376fadc2a02ef3ef",
+        "distance_m": 1375.0,
+        "entry_time_s": 17.5,
+        "entry": {
+          "offset_m": 675.8132198080186,
+          "targetward_vx_mps": 64.50587621246672,
+          "vy_mps": -3.4799995694101606,
+          "foot_clearance_m": 484.9054552621736
+        },
+        "terminal_tick": 2100,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 47
+      },
+      {
+        "case": "confirmation-fixed-1.0-1415",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/confirmation-fixed-1.0-1415.tar.gz",
+        "archive_sha256": "f26431af31b4e128b99f55d92e1d635db74eab13c1c310777051fdcae3a86de8",
+        "distance_m": 1415.0,
+        "entry_time_s": 17.816666666666666,
+        "entry": {
+          "offset_m": 699.2039835592321,
+          "targetward_vx_mps": 65.64188553810996,
+          "vy_mps": -2.8538100785869918,
+          "foot_clearance_m": 496.2582254388976
+        },
+        "terminal_tick": 2138,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 0,
+        "preterminal_desc_above_60_phases": [],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 48
+      },
+      {
+        "case": "confirmation-fixed-1.0-1455",
+        "source": "native-transfer-rl.3ipVD1vb/evidence/confirmation-fixed-1.0-1455.tar.gz",
+        "archive_sha256": "a1dc959a0c9f1bf8a867c3b4ea4492d445447a945911cd0a3a0d57bec7d46f37",
+        "distance_m": 1455.0,
+        "entry_time_s": 18.016666666666666,
+        "entry": {
+          "offset_m": 726.7892929213745,
+          "targetward_vx_mps": 66.90007023428922,
+          "vy_mps": -1.4910992330040032,
+          "foot_clearance_m": 505.46347171789563
+        },
+        "terminal_tick": 2162,
+        "entry_inside_box": false,
+        "entry_above_60_descending": true,
+        "recorded_coast": true,
+        "preterminal_desc_above_60_grid_count": 1,
+        "preterminal_desc_above_60_phases": [
+          "coast"
+        ],
+        "preterminal_grid_inside_box": 0,
+        "post_takeover_grid_inside_box": 47
+      }
+    ]
+  }
+}

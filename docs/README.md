@@ -33,7 +33,47 @@ later code and documentation housekeeping does not create a new flight capture.
 
 ## Current transfer and airborne RL checkpoint
 
-Start with the [learned-guidance research objective](guidance.md#research-objective-for-learned-guidance) and the [next transfer experiment](transfer_guidance_generalization_plan.md). In the repaired native study, all nine learned policies landed on all 24 scored flat routes. The next pass asks whether RL can choose a physical guidance target itself and extend from level to uphill and downhill transfers through training.
+Start with the [December 7 learned-guidance handoff](learned_guidance_thread_handoff.md).
+It records the frozen airborne result, the readback of 40 native transfers,
+the retained artifacts and the next proposed boost comparison. The
+[November 26 closeout](learned_guidance_closeout.md) records the earlier
+whole-flight checkpoint and the conditions for reopening its PPO experiment.
+
+The [matched terminal handoff results](terminal_handoff_results.md) measure what
+scripted and native continuations recover from saved learned arrival states.
+The [live terminal handoff](live_terminal_handoff_results.md) follows up on
+fresh mixed starts against learned, clock-based, and stock PDG guidance.
+The [late coordinated braking experiment](late_terminal_braking_results.md)
+tests the final-metre crash pattern on matched retained flights.
+The [settled centering follow-up](terminal_settled_centering_results.md)
+tests earlier placement corrections on retained and fresh airborne starts.
+The [terminal approach target study](terminal_entry_approach_results.md)
+tests whether the initial state predicts a useful descent speed with
+the same settled terminal controller.
+The [crossed terminal approach screen](terminal_entry_crossed_results.md)
+tests what the descent-speed choices can achieve across near and far
+starts moving toward or away from the pad.
+The [descending-away confirmation](terminal_entry_away_confirmation_results.md)
+compares the frozen near/far rule and both constants on independent starts.
+The [lateral authority screen](terminal_entry_lateral_results.md)
+tests a paired horizontal request intervention on apex and
+toward-moving descending starts.
+The [held-out lateral confirmation](terminal_entry_lateral_confirmation_results.md)
+tests the two frozen settings on independent matched starts.
+The [learned horizontal request experiment](terminal_entry_lateral_student_results.md)
+tests whether a student retains the scripted gains on a separate panel.
+The [paired starting-clearance experiment](terminal_entry_lateral_clearance_results.md)
+varies height on matched far-descending starts.
+The [wide frozen-approach evaluation](terminal_entry_lateral_wide_results.md)
+tests fresh flat approach conditions and audits the native fallback separately.
+
+The [whole-flight motion experiment](whole_flight_motion_results.md) established a scripted pilot that flies from pad and airborne starts through touchdown. The [mixed-start PPO comparison](mixed_motion_ppo_results.md) measures how much of that capability one learned policy retained and whether live corrections helped after a forced coast. The [whole-flight imitation follow-up](whole_motion_imitation_results.md) measures lift-off tolerance and shows which training changes restored target landings. The [near-pad training comparison](whole_motion_reflection_results.md) measures placement and qualifies three checkpoints for stochastic flight.
+
+Start with the [learned-guidance research objective](guidance.md#research-objective-for-learned-guidance) and the [physical-target transfer study design](transfer_guidance_generalization_plan.md). In the repaired native study, all nine learned policies landed on all 24 scored flat routes. The [first independent physical-reference fit](physical_reference_development_results.md) landed the registered 800 m development route. The [mixed-elevation comparison](physical_reference_mixed_results.md) found that all nine fits and all three untrained actors qualified on flat, uphill and downhill routes. Short uphill transfers exposed a repeatable precision gap. The [cargo feedback pilot](cargo_transfer_feedback_results.md) replicated a load-dependent choice on uphill routes and exposed two full-cargo level departures that defeated all tested arms.
+
+The [boost velocity experiment](boost_velocity_feasibility.md) found that the useful midflight maneuver changed with the observed climb at the same cargo and geometry. The state-informed rule and its scheduled comparison both landed all 24 fresh cases.
+
+The [boost velocity PPO comparison](boost_velocity_ppo_results.md) trained four planning schedules. All twelve fits landed the 72 held-out missions. Flight time and center error exceeded the registered margins, and releasing late boost control improved all three physical means in a separate paired diagnostic.
 
 All nine strategies landed the same 143/144 fresh starts in the
 [airborne selection study](airborne_selection_results.md). The fixed lateral

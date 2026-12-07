@@ -23,8 +23,11 @@ Success means:
 
 ### Flat airborne RL and Poly recovery
 
+The [December 7 checkpoint](learned_guidance_thread_handoff.md) closes the
+flat airborne approach pass on `experiment/course-planner` and identifies a
+state-informed correction during native boost as the next experiment to design.
 The November 21 [experiment checkpoint](airborne_rl_checkpoint.md) records the
-current learning baseline on `experiment/course-planner`. Repaired direct Poly
+earlier airborne baseline on that branch. Repaired direct Poly
 recovered 11 late starts and preserved the other 91. Six frozen PPO policies,
 direct Poly and a fixed request then landed every start on that same panel.
 In the [fresh selection study](airborne_selection_results.md), all nine strategies
@@ -1076,9 +1079,17 @@ already failed.
 
 ### Learned guidance on flat and signed-elevation transfers
 
+The [December 7 handoff](learned_guidance_thread_handoff.md#proposed-next-experiment)
+proposes a paired clean and delayed-slowdown comparison during native boost.
+Establish on development flights whether a short correction is useful under
+different observed climbs before training. Keep the working phased controller
+as the full-mission reference and preserve native boost exit, coast and landing.
+The full-flight checkpoints retain a separate
+[reopen gate](learned_guidance_closeout.md#whole-flight-reopen-gate).
+
 Use ordinary repaired `transfer_pdg` as the end-to-end control. The [earlier transfer-to-Poly comparison](flat_transfer_feedback_results.md) selected fixed 0.75 for that composition. The [native study](native_transfer_feedback_results.md) selected ordinary 1.0 on development and established flat competence for a learned multiplier selector. Its 10 kg-equivalent superiority test addressed the incremental value of update timing.
 
-The [next-pass design](transfer_guidance_generalization_plan.md) gives RL a physical boost target, first on level routes, then on a crossed distance/elevation family. Judge the mission outcomes and engineering required for expansion. The proposed first implementation is a native target-in-metres adapter with ordinary-command parity and boost-authority checks.
+The [physical-target design](transfer_guidance_generalization_plan.md) gave RL a boost target in metres, first on level routes, then on a crossed distance/elevation family. The [first development flight](physical_reference_development_results.md) qualified the adapter and flew the primary flat checkpoint. The [completed held-out comparison](physical_reference_mixed_results.md) replicated competence at all three seeds, including flat-only and untrained actors. The [loaded-boost comparison](boost_velocity_ppo_results.md) records where subsequent policies recovered native misses and exceeded the cost margins.
 
 Retain the [airborne protocol](airborne_selection_protocol.md), its
 [fresh result](airborne_selection_results.md) and the [repair regression](airborne_late_recovery.md).

@@ -1,16 +1,15 @@
 # Flat-airborne course planner
 
-The [experiment checkpoint](../../docs/airborne_rl_checkpoint.md) is the
-starting point for continuing this work. It records the original training
-runs, the repaired direct Poly baseline, the frozen-policy comparison and the
-evidence on disk. The [roadmap](../../docs/roadmap.md#next-airborne-rl-pass)
-records the fresh generalization comparison and proposed transfer study.
+Start at the [December 7 thread handoff](../../docs/learned_guidance_thread_handoff.md)
+for the wide approach comparison, retained policies, native handoff readback
+and next boost decision. The [November 21 checkpoint](../../docs/airborne_rl_checkpoint.md)
+records the original airborne training runs and repaired direct Poly baseline.
 
 The [sequential planner](sequential-rl-design.md) observes the live flight on a
 2 Hz decision clock. PPO chooses to wait, request a course correction, or
 commit to Poly. The native executor evaluates the correction and owns its
-actuation. Poly owns the landing. `handoff_value_study.py` is the latest
-training entry point. The earlier experiments below have distinct objectives,
+actuation. Poly owns the landing. `handoff_value_study.py` is the training
+entry point for that airborne study. The experiments below have distinct objectives,
 populations and protocols.
 
 ## Airborne selection pass

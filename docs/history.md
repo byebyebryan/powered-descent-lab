@@ -22,6 +22,44 @@ The November 21 [flat-airborne RL checkpoint](airborne_rl_checkpoint.md)
 collects the sequence from scripted braking and fitted rules through sequential
 PPO, the recovery repair and the matched comparison with the frozen weights.
 
+The November 26 [learned guidance closeout](learned_guidance_closeout.md)
+connects that airborne work to native transfer, loaded boost feedback and the
+whole-flight policy studies. It records the retained evidence and conditions
+for reopening the whole-flight training path.
+
+The November 30 [live terminal handoff](live_terminal_handoff_results.md)
+follows the [matched terminal comparison](terminal_handoff_results.md) with a
+state-triggered switch and a frozen fresh mixed-start panel.
+
+The [late coordinated braking experiment](late_terminal_braking_results.md)
+recovered seven crashes on matched terminal prefixes and measured the effect
+on the six shared landings.
+The [settled centering follow-up](terminal_settled_centering_results.md)
+preserved the tested recoveries and improved placement on fresh parents.
+The [terminal approach target study](terminal_entry_approach_results.md)
+tested one state-informed descent target upstream of that terminal control.
+The [crossed terminal approach screen](terminal_entry_crossed_results.md)
+found a placement limit on apex and toward-moving descending starts
+and useful complementary targets on away-moving descending starts.
+The [descending-away confirmation](terminal_entry_away_confirmation_results.md)
+replicated stock competence in both bands. Fixed 20 m/s also passed
+against both stock references.
+The [lateral authority screen](terminal_entry_lateral_results.md)
+qualified one script-assisted approach in each of apex and
+toward-moving descending for independent confirmation.
+The [held-out lateral confirmation](terminal_entry_lateral_confirmation_results.md)
+tests those choices against the matched original requests and both
+stock references.
+The [learned horizontal request experiment](terminal_entry_lateral_student_results.md)
+compares a fitted student with those same references and the script.
+The [paired starting-clearance experiment](terminal_entry_lateral_clearance_results.md)
+tests the effect of height on the shared far-descending placement weakness.
+The [wide frozen-approach evaluation](terminal_entry_lateral_wide_results.md)
+records 528 flights across 96 scored starts and 24 native-fallback probes.
+The [December 7 thread handoff](learned_guidance_thread_handoff.md) compares
+those active student states with 40 recorded native transfers and carries the
+proposed loaded-boost experiment forward.
+
 ## Selected milestones
 
 These records explain how the current design was reached. Their dated "next"
