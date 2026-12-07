@@ -36,7 +36,7 @@ The native pad-to-pad controller owns takeoff, boost, any coast and the switch t
 | Within all four on any earlier half-second tick | 0 | 0 |
 | Within all four later, under terminal control | 16 | 24 |
 
-On 39/40 missions the targetward speed at handoff exceeded the observed student maximum of 30.08 m/s. Every pre-handoff sample that was descending above 60 m occurred in coast. Five shorter missions went directly from boost to terminal. Thus inserting the student after coast would change command ownership. The readback did not test how it would fly there. Any later trial inside terminal control needs a declared action interface, an observable choice of vertical target, and matched native pass-through, scripted and learned continuations from the same prefix. [Per-route measurements and capture hashes](learned_guidance_handoff_measurements.json)
+On 39/40 missions the targetward speed at handoff exceeded the observed student maximum of 30.08 m/s. Every pre-handoff sample that was descending above 60 m occurred in coast. Five of the 16 mixed-start pad cases went directly from boost to terminal. Thus inserting the student after coast would change command ownership. The readback did not test how it would fly there. Any later trial inside terminal control needs a declared action interface, an observable choice of vertical target, and matched native pass-through, scripted and learned continuations from the same prefix. [Per-route measurements and capture hashes](learned_guidance_handoff_measurements.json)
 
 ## Proposed next experiment
 
@@ -48,12 +48,12 @@ The loaded-boost study supplies a physical reason to observe the flight. At the 
 
 ## Locate and verify the retained evidence
 
-Paths in this table are relative to the Starship evidence root above. The [checksum manifest](learned_guidance_retained.sha256) binds 22 files, including the seed-419 pilot, student, native executable, input seals, independent scoring and the earlier boost result. The December 7 Git record and the published measurements share SHA-256 `9461cbea1d9d98fbd78583375d66c2f4f91fe3de746e529c7105f505af69ec36`.
+Paths in this table are relative to the Starship evidence root above. The [checksum manifest](learned_guidance_retained.sha256) binds 23 files, including the seed-419 pilot, student, native executable, input seals, independent scoring and the earlier boost result. The December 7 Git record and the published measurements share SHA-256 `9461cbea1d9d98fbd78583375d66c2f4f91fe3de746e529c7105f505af69ec36`.
 
 | Retained directory | Contents needed when resuming |
 | --- | --- |
 | `entry-lateral-wide.jyoDxLwi/` | Authoritative `sealed-roster/input-seal.json`, `study-seal.json`, `test/flights.json`, `readback.json`, `independent-scoring.json` and `teacher-parity.json`. The study seal binds the checkpoint, pilot, native runner, source and scoring rules. Use the sealed roster for the 120 flown scenarios. |
-| `entry-lateral-student.6Xnhbzm2/` and `whole-motion-reflection.PVdcYk3k/` | Exact student `train/checkpoint.json` (SHA-256 `9c3e4ab226ebf9da29aaf9778917a8d802e546614f3f1a6e5c026a94defacdd5`) and pilot `fit/original-419.pt` (`e2726c25229f21bc0b50ee11e4cf1a35b2a6afc7516567e2e19e1377c92171e2`). Full hybrid re-execution also uses the imitated pilot code and native binary named in the wide study seal. |
+| `entry-lateral-student.6Xnhbzm2/` and `whole-motion-reflection.PVdcYk3k/` | Exact student `train/checkpoint.json` (SHA-256 `9c3e4ab226ebf9da29aaf9778917a8d802e546614f3f1a6e5c026a94defacdd5`) and pilot `fit/original-419.pt` (`e2726c25229f21bc0b50ee11e4cf1a35b2a6afc7516567e2e19e1377c92171e2`). The student’s own `test/study-seal.json` binds the fitted checkpoint to the pilot and native runner. Full hybrid re-execution also uses the imitated pilot code and native binary named in the wide study seal. |
 | `live-terminal-handoff.qFhoIkRj/` and `native-transfer-rl.3ipVD1vb/` | The 16 native pad captures under `fresh-final/results/` and 24 fixed-1.0 transfer archives from `heldout.json` and `confirmation.json`. The committed readback lists their individual relative paths and hashes. |
 | `rl-direction-review.Ulhd5x2U/` | Original readback script, export, chart sources and verified publication receipt for the December 7 overview. The published report and the local export both link the standard flight browser. |
 | `velocity-ppo.B1Vhb8Yv/` | Earlier boost protocol, checkpoint hashes, matched training and evaluation records, campaign drivers and `diagnostic.json` for nine-second release. Use the [boost driver](../experiments/course-planner/velocity_ppo_run.py) and the [native training example](../examples/coast-ignite-policy/examples/velocity_train.rs) to inspect the current action and ownership. |
