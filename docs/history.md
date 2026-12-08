@@ -13,10 +13,9 @@ Links to generated `outputs/` evidence require the local retained artifacts;
 those files are deliberately absent from a fresh checkout. Retired source links
 use immutable Git revisions where available; they are not current module owners.
 
-The [code retirement](rl_code_retirement_results.md) moves the closed procedural
-PPO package into a byte-preserved historical study, retires its old entrypoint
-and retains the isolated research source at its bound paths. Source inventory
-and recovery checks precede the proposed controller implementation.
+The [code retirement](rl_code_retirement_results.md) records the October 21 procedural
+PPO source archive and the October 30 removal of the legacy direct-control worktree.
+The source recovery capsule excludes the old checkpoint and native capture corpus.
 
 The November 21 [flat-airborne RL checkpoint](airborne_rl_checkpoint.md)
 collects the sequence from scripted braking and fitted rules through sequential
@@ -59,6 +58,8 @@ records 528 flights across 96 scored starts and 24 native-fallback probes.
 The [December 7 thread handoff](learned_guidance_thread_handoff.md) compares
 those active student states with 40 recorded native transfers and carries the
 proposed loaded-boost experiment forward.
+The [October–December retrospective](learned_guidance_retrospective.md) puts that result
+alongside the earlier direct-control, ignition, transfer and whole-flight studies.
 
 ## Selected milestones
 

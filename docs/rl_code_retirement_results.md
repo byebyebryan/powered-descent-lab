@@ -2,6 +2,22 @@
 
 [Development history](history.md) · [Retired PPO package](../studies/rl_procedural_ppo/README.md) · [Controller implementation plan](maneuver_controller_implementation_plan.md)
 
+## October 30 retirement of the legacy worktree
+
+The isolated `powered-descent-lab-rl-v2` checkout and its generated outputs,
+installed runtimes and build caches were removed on October 30. The local
+`dev/rl-v2-20261012` branch and a verified source recovery capsule survive.
+The capsule includes the working source and frozen source context. It excludes
+the model checkpoints, optimizer state and native capture corpus needed for
+exact replay. On Starship the capsule and its restore verification are in
+`/home/bryan/.local/state/disk-review/20261031T035420Z/rl-full-retirement-20261031T063458Z/`.
+
+The [RL retrospective](learned_guidance_retrospective.md) summarizes the recorded
+outcomes. The current [course-planner handoff](learned_guidance_thread_handoff.md#locate-and-verify-the-retained-evidence)
+locates the later experiments and retained flights.
+
+## October 21 checkpoint
+
 October 21, 2026. The closed procedural PPO package has moved out of the current
 `experiments/rl` namespace into a historical study. The separately retained RL
 worktree remains at its original paths for source-bound readers and verification.

@@ -23,9 +23,10 @@ Success means:
 
 ### Flat airborne RL and Poly recovery
 
-The [December 7 checkpoint](learned_guidance_thread_handoff.md) closes the
-flat airborne approach pass on `experiment/course-planner` and identifies a
-state-informed correction during native boost as the next experiment to design.
+The [October–December RL retrospective](learned_guidance_retrospective.md) closes
+the flat approach pass on `experiment/course-planner`. Bounded learned guidance
+remains the main research path. The [thread handoff](learned_guidance_thread_handoff.md)
+identifies a state-informed correction during native boost as the next experiment to design.
 The November 21 [experiment checkpoint](airborne_rl_checkpoint.md) records the
 earlier airborne baseline on that branch. Repaired direct Poly
 recovered 11 late starts and preserved the other 91. Six frozen PPO policies,
@@ -1081,9 +1082,11 @@ already failed.
 
 The [December 7 handoff](learned_guidance_thread_handoff.md#proposed-next-experiment)
 proposes a paired clean and delayed-slowdown comparison during native boost.
-Establish on development flights whether a short correction is useful under
-different observed climbs before training. Keep the working phased controller
-as the full-mission reference and preserve native boost exit, coast and landing.
+First compare the ordinary native continuation with one expiring correction from each
+matched climb, through landing. If one choice works across histories, retain it and
+close the timing comparison. A reproducible change in the useful continuation warrants
+a sealed comparison of live guidance with launch information and the clock.
+Keep the phased controller as the full-mission reference with native boost exit, coast and landing.
 The full-flight checkpoints retain a separate
 [reopen gate](learned_guidance_closeout.md#whole-flight-reopen-gate).
 
@@ -1102,13 +1105,11 @@ becomes a requirement.
 The following entries retain the decisions, evidence and next steps from their
 respective studies.
 
-The first [coast and ignition hybrid](rl_coast_ignite_execution.md) is complete.
-The next review should focus on its 11 retained RL misses: seven rejected burn
-requests and four crashes after accepted burns. Keep the qualified supplied-arc
-scope, source epochs and 600 fresh inputs intact; those exposed inputs cannot
-become another fresh test. Any further training or envelope change needs its
-own bounded hypothesis and new independent confirmation. General arrival,
-departure and duration selection remain separate decisions.
+The first [coast and ignition hybrid](rl_coast_ignite_execution.md) landed 589/600
+fresh supplied arcs. A subsequent [stopping-rule comparison](rl_coast_ignite_stopping_execution.md)
+reused the frozen checkpoints. On 1,200 new arcs the selected rule landed 1,193
+versus 1,176 for the comparison rule with the same primary checkpoint. Its
+one-sided 95% lower bound of 98.907% fell below the separate 99% reliability criterion.
 
 The [standalone characterization loop](controller_evaluation_results.md) is
 complete. Its exact adapter parity and 598/600 fresh landings do not qualify Poly
@@ -1124,10 +1125,11 @@ hypothesis, budget, sampling/selection and final-test release rule. Curriculum,
 control representation, controller improvements and optimizer training belong
 to those later contracts; sparse stress coverage remains an explicit limitation.
 
-The next RL branch proposal is the [overnight experiment](rl_overnight_experiment_plan.md),
-with its [planning review](rl_overnight_experiment_review.md): a bounded complete-mission
-curriculum comparison, one conditional control representation, three seeds and
-native-proof validation. It remains unlaunched and reserves the final-test cohorts.
+The October 12 [overnight experiment](rl_overnight_experiment_plan.md) completed
+12 PPO fits across curriculum and uniform sampling, direct and velocity control,
+and three seeds. Its recurring target-success panels stayed at zero, and broad
+validation and stress flights were withheld. The [retrospective](learned_guidance_retrospective.md)
+locates the recorded result.
 
 The [report presentation refinement](report_presentation_refinement_results.md)
 is complete. Use its full paired edition to inspect saved procedural outcomes

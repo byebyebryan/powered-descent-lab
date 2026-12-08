@@ -33,9 +33,10 @@ later code and documentation housekeeping does not create a new flight capture.
 
 ## Current transfer and airborne RL checkpoint
 
-Start with the [December 7 learned-guidance handoff](learned_guidance_thread_handoff.md).
-It records the frozen airborne result, the readback of 40 native transfers,
-the retained artifacts and the next proposed boost comparison. The
+Start a new thread with the [December 7 handoff](learned_guidance_thread_handoff.md#start-a-new-thread-here).
+The [October–December retrospective](learned_guidance_retrospective.md) records what PPO,
+supervised imitation and native guidance each contributed. The handoff locates the frozen
+policies and 40 native transfers, and gives the first decision for the proposed boost comparison. The
 [November 26 closeout](learned_guidance_closeout.md) records the earlier
 whole-flight checkpoint and the conditions for reopening its PPO experiment.
 
@@ -199,16 +200,14 @@ checkpoint. The owner has launched its default allocation under the
 [completed run record](controller_rl_preparation_results.md) and
 [branch handoff](controller_rl_development_handoff.md) now bind verified cohorts,
 V2 interoperability, rich integration review and two isolated worktrees at
-`51c143c`. Algorithm work and training remain later allocations with their own
-experiment contracts.
-The [overnight RL experiment plan](rl_overnight_experiment_plan.md), with its
-[source-backed review](rl_overnight_experiment_review.md), proposes an eight-hour
-V2 curriculum/uniform comparison and one conditional control-representation test.
-It is not launched; training, native proof, all-seed validation and readable
-reports have explicit budgets, while final-test inputs remain reserved.
-The [PPO package](../experiments/rl/README.md) provides the local training
-workflow; [evaluation](evaluation.md#independent-agents-on-procedural-missions)
-documents the common raw/reflected incumbent comparisons.
+`51c143c`. The subsequent training studies used their own experiment contracts.
+The [overnight RL experiment](rl_overnight_experiment_plan.md) compared curriculum and
+uniform sampling with direct and velocity control. All 12 fits completed. Zero target
+successes on the recurring panels kept the broad validation and stress sets closed.
+The [retrospective](learned_guidance_retrospective.md) locates the result alongside the
+[archived procedural PPO package](../studies/rl_procedural_ppo/README.md).
+[Evaluation](evaluation.md#independent-agents-on-procedural-missions) documents the
+common raw and reflected incumbent comparisons.
 
 ## Current contracts and ownership
 
